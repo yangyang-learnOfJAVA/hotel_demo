@@ -4,22 +4,14 @@
       <div>
         <p class="eyebrow">{{ date }} · 按送货日期查看到货，按登记日期查看报损</p>
         <h1>贵重食材追溯</h1>
-        <p>到货来自采购确认的送货单；使用与报损来自厨房员工的贵重食材登记；期初结存和补录使用来自管理员导入。</p>
+        <p>查看已确认的贵重食材到货，以及员工登记、管理员导入的正常使用和报损流水；保留原单和原单位。</p>
       </div>
       <div class="trace-actions">
+        <DataSourceHint label="数据来源" :items="sourceItems" :note="sourceNote" />
         <TraceImportPanel v-if="board?.lossDetailsVisible" title="贵重食材追溯数据导入" :types="['期初结存', '实际使用']" @changed="refresh" />
         <el-button :loading="loading" @click="refresh">刷新流水</el-button>
       </div>
     </div>
-    <el-alert class="data-source" title="这些数据从哪里来" type="info" :closable="false" show-icon>
-      <ul>
-        <li><b>采购到货</b>：「送货单」中已确认实收、且匹配到贵重食材的送货原行；草稿和未确认单据不计入。</li>
-        <li><b>部门正常使用</b>：厨房员工在「贵重食材登记」提交的正常使用，以及管理员通过上方入口导入的实际使用；申购、分给厨房和用品申领不算实际使用。</li>
-        <li><b>员工报损</b>：厨房员工在「贵重食材登记」提交的报损；采购账号看不到报损明细。</li>
-        <li><b>期初结存与补录</b>：管理员导入的期初和实际使用，保留来源单号、批次和导入人；导入按来源行去重。</li>
-      </ul>
-      <p class="data-source-note">到货按送货日期查询；使用、报损和导入流水按登记或业务时间显示。本页只汇总已接入记录，数据不完整时不推算余额。</p>
-    </el-alert>
     <el-alert v-if="failed" title="本次读取失败，请重试；下方若有记录，为上次读取结果" type="error" :closable="false" show-icon />
     <template v-if="board">
       <p class="updated">流水读取于 {{ formatTime(board.fetchedAt) }}（北京时间）· 自动每分钟刷新</p>
@@ -87,7 +79,7 @@
             <el-option label="员工登记" value="staff" />
             <el-option label="演示登记" value="demo" />
           </el-select>
-          <el-input v-model="lossSearch" clearable placeholder="搜索食材、经办人、原因或记录编号" />
+          <el-input v-model="lossSearch" clearable placeholder="搜索食材、经办人或原因" />
           <el-button link @click="resetLossFilters">清空筛选</el-button>
           <span class="muted">筛选出 {{ filteredLosses.length }} / {{ board.losses.length }} 条</span>
         </div>
@@ -96,7 +88,7 @@
 <el-table-column prop="quantity" label="数量" min-width="105" />
 <el-table-column prop="unit" label="单位" min-width="105" />
 <el-table-column prop="person" label="经办人" min-width="105" />
-<el-table-column prop="reason" label="用途或原因" min-width="105" /><el-table-column label="登记时间" min-width="115"><template #default="{ row }">{{ formatTime(row.occurredAt) }}</template></el-table-column><el-table-column label="来源" min-width="115"><template #default="{ row }">{{ row.demo ? '演示登记' : '员工登记' }}</template></el-table-column><el-table-column prop="eventId" label="记录编号" min-width="105" /></ExportTable>
+<el-table-column prop="reason" label="用途或原因" min-width="105" /><el-table-column label="登记时间" min-width="115"><template #default="{ row }">{{ formatTime(row.occurredAt) }}</template></el-table-column><el-table-column label="来源" min-width="115"><template #default="{ row }">{{ row.demo ? '演示登记' : '员工登记' }}</template></el-table-column></ExportTable>
       </section>
       <section class="records">
         <h2>员工正常使用流水</h2>
@@ -108,7 +100,7 @@
             <el-option label="员工登记" value="staff" />
             <el-option label="演示登记" value="demo" />
           </el-select>
-          <el-input v-model="usageSearch" clearable placeholder="搜索食材、经办人、原因或记录编号" />
+          <el-input v-model="usageSearch" clearable placeholder="搜索食材、经办人或原因" />
           <el-button link @click="resetUsageFilters">清空筛选</el-button>
           <span class="muted">筛选出 {{ filteredUsageRecords.length }} / {{ board.usageRecords.length }} 条</span>
         </div>
@@ -117,7 +109,7 @@
 <el-table-column prop="quantity" label="数量" min-width="105" />
 <el-table-column prop="unit" label="单位" min-width="105" />
 <el-table-column prop="person" label="经办人" min-width="105" />
-<el-table-column prop="reason" label="用途或原因" min-width="105" /><el-table-column label="登记时间" min-width="115"><template #default="{ row }">{{ formatTime(row.occurredAt) }}</template></el-table-column><el-table-column label="来源" min-width="115"><template #default="{ row }">{{ row.demo ? '演示登记' : '员工登记' }}</template></el-table-column><el-table-column prop="eventId" label="记录编号" min-width="105" /></ExportTable>
+<el-table-column prop="reason" label="用途或原因" min-width="105" /><el-table-column label="登记时间" min-width="115"><template #default="{ row }">{{ formatTime(row.occurredAt) }}</template></el-table-column><el-table-column label="来源" min-width="115"><template #default="{ row }">{{ row.demo ? '演示登记' : '员工登记' }}</template></el-table-column></ExportTable>
       </section>
       <section class="records">
         <h2>手工导入的期初与实际使用</h2>
@@ -155,6 +147,7 @@
 
 <script setup lang="ts">
 import ExportTable from '@/components/ExportTable.vue'
+import DataSourceHint from '@/components/DataSourceHint.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchPreciousTrace, type PreciousRegistrationEvent, type PreciousTraceBoard } from '@/api/purchase'
 import { formatTime } from '@/utils/format'
@@ -168,12 +161,19 @@ const lossSource = ref('')
 const usageSource = ref('')
 const manualSearch = ref('')
 const manualType = ref('')
+const sourceItems = [
+  { label: '采购到货', text: '「送货单」中已确认实收、且匹配到贵重食材的送货原行；草稿和未确认单据不计入。' },
+  { label: '部门正常使用', text: '厨房员工在「贵重食材登记」提交的正常使用，以及管理员通过上方入口导入的实际使用；申购、分给厨房和用品申领不算实际使用。' },
+  { label: '员工报损', text: '厨房员工在「贵重食材登记」提交的报损；采购账号看不到报损明细。' },
+  { label: '期初结存与补录', text: '管理员导入的期初和实际使用，保留来源单号、批次和导入人；导入按来源行去重。' },
+]
+const sourceNote = '到货按送货日期查询；使用、报损和导入流水按登记或业务时间显示。本页只汇总已接入记录，数据不完整时不推算余额。'
 function filterEvents(rows: PreciousRegistrationEvent[], search: string, department: string, source: string) {
   const keyword = search.trim().toLowerCase()
   return rows.filter(row =>
     (!department || row.department === department) &&
     (!source || (source === 'demo' ? row.demo : !row.demo)) &&
-    (!keyword || [row.itemName, row.department, row.person, row.reason, row.eventId]
+    (!keyword || [row.itemName, row.department, row.person, row.reason]
       .join(' ').toLowerCase().includes(keyword)))
 }
 const props = defineProps<{ date: string; revision?: string }>()
@@ -243,10 +243,6 @@ onBeforeUnmount(() => { disposed = true; sequence++; if (timer) window.clearInte
 h1 { font-size: 28px; margin: 10px 0; }
 h2 { font-size: 18px; }
 p { line-height: 1.65; }
-.data-source { margin-top: 14px; }
-.data-source ul { margin: 8px 0 0; padding-left: 20px; line-height: 1.8; }
-.data-source li + li { margin-top: 2px; }
-.data-source-note { margin: 8px 0 0; }
 .record-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 12px; }
 .record-filters .el-select { width: 170px; }
 .record-filters .el-input { width: 310px; max-width: 100%; }

@@ -2,7 +2,14 @@
 <div class="exportable-list">
   <div class="list-export">
     <span v-if="data?.length">导出会读取全部匹配筛选的记录，不只本页</span>
-    <el-button size="small" :loading="busy" :disabled="!data?.length" title="按当前筛选导出全部匹配记录，不只当前页" @click="download">导出当前筛选</el-button>
+    <el-button type="primary" :loading="busy" :disabled="!data?.length"
+      title="按当前筛选导出全部匹配记录，不只当前页" @click="download">
+      <svg class="export-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3v11m0 0l-4-4m4 4l4-4M4 19h16" fill="none" stroke="currentColor"
+          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      导出当前筛选
+    </el-button>
   </div>
   <el-table v-bind="$attrs" :data="data"><slot /></el-table>
   <div v-if="busy" ref="sheet" class="export-preview" aria-hidden="true" inert>
@@ -60,6 +67,8 @@ async function download() {
 }
 </script>
 <style scoped>
-.list-export { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin:8px 0; color:#667b90; font-size:12px }
+.list-export { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:10px; margin:10px 0 8px; color:#667b90; font-size:12px }
+.list-export .el-button { min-width: 122px; font-weight: 600; }
+.export-icon { width: 15px; height: 15px; margin-right: 6px; }
 .export-preview { position:fixed; left:-20000px; width:1400px; pointer-events:none; visibility:hidden }
 </style>
