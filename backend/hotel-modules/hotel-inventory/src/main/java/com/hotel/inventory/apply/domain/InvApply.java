@@ -6,13 +6,15 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.hotel.common.core.domain.BaseEntity;
+import com.hotel.inventory.approval.domain.InventoryApprovalFlow;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.util.List;
 
 /**
- * 申领单头 inv_apply。备案即生效，没有审批状态流转。
+ * 申领单头 inv_apply。新申领由 InventoryApprovalService 驱动两级模拟飞书审批，
+ * 终审通过后才扣库存；流程节点与抄送另外存储。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -37,4 +39,9 @@ public class InvApply extends BaseEntity {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @TableField(exist = false)
     private List<InvApplyLine> lines;
+
+    /** 当前审批流程；历史已完成且没有流程的记录为空。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @TableField(exist = false)
+    private InventoryApprovalFlow flow;
 }

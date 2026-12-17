@@ -14,6 +14,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -42,6 +43,9 @@ public class KitchenAllocationService {
         }
     }
     public record Board(LocalDate date, int draftCount, List<Station> stations, List<Line> lines) { }
+    public record PageBoard(LocalDate date, int draftCount, List<Station> stations, List<Line> lines,
+                            long total, int pageNum, int pageSize, List<String> suppliers,
+                            BigDecimal receiptAmount, BigDecimal allocatedAmount, int missingAmounts) { }
     public record Input(Long stationId, BigDecimal quantity, String remark) { }
     public record SaveRequest(String version, List<Input> splits) { }
 
@@ -78,6 +82,84 @@ public class KitchenAllocationService {
                 SELECT COUNT(*) FROM pur_delivery WHERE deleted=0 AND status='DRAFT' AND delivery_date=?
                 """, Integer.class, date);
         return new Board(date, drafts == null ? 0 : drafts, activeStations(), lines);
+    }
+
+    @Transactional(readOnly = true)
+    public PageBoard page(LocalDate date, int pageNum, int pageSize, String keyword,
+                          boolean remainingOnly, Long stationId, String supplier, String allocationStatus) {
+        Board full = board(date);
+        String term = clean(keyword).toLowerCase(Locale.ROOT);
+        String wantedSupplier = clean(supplier);
+        String status = clean(allocationStatus).toUpperCase(Locale.ROOT);
+        List<Line> filtered = full.lines().stream()
+                .filter(line -> term.isEmpty() || contains(line, term))
+                .filter(line -> wantedSupplier.isEmpty() || Objects.equals(line.supplier(), wantedSupplier))
+                .filter(line -> stationId == null || line.splits().stream().anyMatch(
+                        split -> Objects.equals(split.stationId(), stationId)))
+                .filter(line -> !remainingOnly || remainingOf(line).signum() > 0)
+                .filter(line -> matchesStatus(line, status))
+                .toList();
+        int size = Math.min(Math.max(pageSize, 1), 100);
+        int number = Math.max(pageNum, 1);
+        long total = filtered.size();
+        int from = (int) Math.min((long) (number - 1) * size, total);
+        int to = (int) Math.min((long) from + size, total);
+        List<Line> rows = from >= to ? List.of() : filtered.subList(from, to);
+        BigDecimal receiptAmount = BigDecimal.ZERO;
+        BigDecimal allocatedAmount = BigDecimal.ZERO;
+        int missingAmounts = 0;
+        for (Line line : filtered) {
+            if (line.amount() == null) {
+                missingAmounts++;
+            } else {
+                receiptAmount = receiptAmount.add(line.amount());
+            }
+            allocatedAmount = allocatedAmount.add(line.allocatedAmount());
+        }
+        List<String> suppliers = full.lines().stream()
+                .map(Line::supplier)
+                .filter(Objects::nonNull)
+                .filter(value -> !value.isBlank())
+                .distinct()
+                .sorted()
+                .toList();
+        return new PageBoard(date, full.draftCount(), full.stations(), rows, total, number, size,
+                suppliers, receiptAmount, allocatedAmount, missingAmounts);
+    }
+
+    private static boolean contains(Line line, String term) {
+        return java.util.stream.Stream.of(line.itemName(), line.supplier(), line.deliveryNo(),
+                        line.deliveryId(), line.unit())
+                .filter(Objects::nonNull)
+                .map(value -> value.toLowerCase(Locale.ROOT))
+                .anyMatch(value -> value.contains(term));
+    }
+
+    private static BigDecimal remainingOf(Line line) {
+        if (line.quantity() == null) {
+            return BigDecimal.ZERO;
+        }
+        return line.quantity().subtract(line.allocatedQuantity());
+    }
+
+    private static boolean matchesStatus(Line line, String status) {
+        if (status.isEmpty() || "ALL".equals(status)) {
+            return true;
+        }
+        BigDecimal allocated = line.allocatedQuantity();
+        if ("UNASSIGNED".equals(status)) {
+            return allocated.signum() == 0;
+        }
+        if ("REMAINING".equals(status)) {
+            return remainingOf(line).signum() > 0;
+        }
+        if ("PARTIAL".equals(status)) {
+            return allocated.signum() > 0 && remainingOf(line).signum() > 0;
+        }
+        if ("FULL".equals(status)) {
+            return line.quantity() != null && remainingOf(line).signum() <= 0;
+        }
+        return true;
     }
 
     @Transactional

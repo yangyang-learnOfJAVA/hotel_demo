@@ -62,13 +62,11 @@ public class SecurityConfig {
                             .hasAnyRole("ADMIN", "BUYER", "KITCHEN", "WAREHOUSE")
                         .requestMatchers("/api/purchase/requisitions/**").hasAnyRole("ADMIN", "BUYER", "KITCHEN")
                         .requestMatchers("/api/purchase/**").hasAnyRole("ADMIN", "BUYER")
-                        .requestMatchers(HttpMethod.GET, "/api/inventory/stocks", "/api/inventory/applies/**")
-                            .hasAnyRole("APPLICANT", "ADMIN", "WAREHOUSE")
-                        .requestMatchers(HttpMethod.POST, "/api/inventory/applies")
-                            .hasRole("APPLICANT")
-                        .requestMatchers(HttpMethod.PATCH, "/api/inventory/applies/*/approval")
-                            .hasAnyRole("ADMIN", "WAREHOUSE")
-                        .requestMatchers("/api/inventory/applies/**").hasAnyRole("APPLICANT", "ADMIN", "WAREHOUSE")
+                        // 所有登录员工都可查看可申领库存并发起申领；具体经手人由服务层按申领人隔离。
+                        .requestMatchers(HttpMethod.GET, "/api/inventory/stocks").authenticated()
+                        .requestMatchers("/api/inventory/applies/**", "/api/inventory/approvals/**").authenticated()
+                        .requestMatchers(HttpMethod.PATCH, "/api/inventory/stocks/change-logs/*/approval")
+                            .hasAnyRole("ADMIN", "BUYER")
                         .requestMatchers("/api/inventory/**").hasAnyRole("ADMIN", "WAREHOUSE")
                         .anyRequest().denyAll())
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

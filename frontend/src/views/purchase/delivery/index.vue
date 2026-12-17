@@ -7,9 +7,6 @@
         <p>上传送货单照片，识别后逐行校对并匹配已通过申报。确认实收后才回填申报明细；不会自动增加用品库存。</p>
       </div>
       <div class="heading-actions">
-        <span class="mode-chip" :class="{ mock: isMock }">
-          识别方式：{{ isMock ? '本地识别' : '远程识别' }}
-        </span>
         <el-button @click="refresh()">刷新</el-button>
       </div>
     </div>
@@ -117,7 +114,7 @@
         </div>
       </div>
 
-      <div v-if="selected.recognitionNote" class="recognition-note">
+      <div v-if="selected.recognitionNote && board?.recognitionMode !== 'mock'" class="recognition-note">
         <b>识别提示</b>
         <span>{{ selected.recognitionNote }}</span>
       </div>
@@ -334,7 +331,6 @@ const selected = computed(() => board.value?.deliveries.find(item => item.id ===
 const selectedMatchDrafts = computed(() => Object.values(matchDraft.value).filter(item => item.selected))
 const selectedMatchCount = computed(() => selectedMatchDrafts.value.length)
 const locked = computed(() => selected.value?.status === 'CONFIRMED')
-const isMock = computed(() => board.value?.recognitionMode === 'mock')
 const draftCount = computed(() => (board.value?.deliveries ?? []).filter(item => item.status === 'DRAFT').length)
 const confirmedCount = computed(() => (board.value?.deliveries ?? []).filter(item => item.status === 'CONFIRMED').length)
 const confirmedAmount = computed(() => (board.value?.deliveries ?? [])
@@ -698,7 +694,6 @@ watch(() => route.query.deliveryId, openSourceDelivery)
 .heading p, .panel-head p, .detail-head p, .line-head p { margin: 8px 0 0; color: #516579; line-height: 1.7; }
 .eyebrow { margin: 0 !important; color: #667b90 !important; font-size: 13px; }
 .heading-actions { flex-shrink: 0; flex-direction: column; align-items: flex-end; }
-.mode-chip { display: none; }
 .upload-row { flex-wrap: wrap; }
 .file-input { display: none; }
 .muted { color: #667b90; font-size: 12px; }

@@ -464,6 +464,13 @@ CREATE TABLE pur_food_loss (
 DROP TABLE IF EXISTS inv_alert_log;
 DROP TABLE IF EXISTS inv_check_line;
 DROP TABLE IF EXISTS inv_check;
+DROP TABLE IF EXISTS inv_approval_cc;
+DROP TABLE IF EXISTS inv_approval_step;
+DROP TABLE IF EXISTS inv_approval_flow;
+DROP TABLE IF EXISTS inv_stock_change_log;
+DROP TABLE IF EXISTS inv_stock_inbound_change_log;
+DROP TABLE IF EXISTS inv_stock_inbound;
+DROP TABLE IF EXISTS inv_stock_ledger;
 DROP TABLE IF EXISTS inv_apply_line;
 DROP TABLE IF EXISTS inv_apply;
 DROP TABLE IF EXISTS inv_stock_txn;
@@ -554,6 +561,171 @@ CREATE TABLE inv_apply_line (
   KEY idx_inv_al_apply (apply_id),
   KEY idx_inv_al_item (item_id)
 ) ENGINE=InnoDB COMMENT='申领明细';
+
+-- 用品申领、贵重用品修改共用的本地模拟飞书审批
+CREATE TABLE inv_approval_flow (
+  id              VARCHAR(64)  NOT NULL,
+  business_type   VARCHAR(20)  NOT NULL COMMENT 'APPLY / STOCK_EDIT',
+  business_id     BIGINT       NOT NULL,
+  biz_no          VARCHAR(64)  NOT NULL,
+  title           VARCHAR(200) NOT NULL,
+  applicant_id    BIGINT       NOT NULL,
+  applicant_name  VARCHAR(64)  NOT NULL,
+  reason          VARCHAR(500)          DEFAULT NULL,
+  detail_json     LONGTEXT              DEFAULT NULL,
+  status          VARCHAR(16)  NOT NULL DEFAULT 'pending' COMMENT 'pending/approved/rejected',
+  current_step    INT          NOT NULL DEFAULT 1,
+  total_steps     INT          NOT NULL DEFAULT 2,
+  created_at      DATETIME     NOT NULL,
+  finished_at     DATETIME              DEFAULT NULL,
+  updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_inv_approval_business (business_type, business_id),
+  KEY idx_inv_approval_status (status, current_step),
+  KEY idx_inv_approval_applicant (applicant_id)
+) ENGINE=InnoDB COMMENT='用品库存域本地模拟飞书审批';
+
+CREATE TABLE inv_approval_step (
+  id             BIGINT      NOT NULL AUTO_INCREMENT,
+  flow_id        VARCHAR(64) NOT NULL,
+  step_no        INT         NOT NULL,
+  node_name      VARCHAR(64) NOT NULL,
+  approver_role  VARCHAR(16) NOT NULL COMMENT 'ADMIN/BUYER',
+  status         VARCHAR(16) NOT NULL DEFAULT 'pending' COMMENT 'pending/approved/rejected',
+  approver_id    BIGINT               DEFAULT NULL,
+  approver_name  VARCHAR(64)          DEFAULT NULL,
+  comment        VARCHAR(500)         DEFAULT NULL,
+  acted_at       DATETIME             DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_inv_approval_step (flow_id, step_no),
+  KEY idx_inv_approval_step_role (approver_role, status)
+) ENGINE=InnoDB COMMENT='用品审批节点';
+
+CREATE TABLE inv_approval_cc (
+  id             BIGINT      NOT NULL AUTO_INCREMENT,
+  flow_id        VARCHAR(64) NOT NULL,
+  recipient_id   BIGINT      NOT NULL,
+  recipient_name VARCHAR(64) NOT NULL,
+  created_at     DATETIME    NOT NULL,
+  read_at        DATETIME             DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_inv_approval_cc (flow_id, recipient_id),
+  KEY idx_inv_approval_cc_recipient (recipient_id, read_at)
+) ENGINE=InnoDB COMMENT='用品审批终审后抄送仓管';
+
+-- 用品资料修改日志；贵重用品修改需经过上面的审批。
+CREATE TABLE inv_stock_change_log (
+  id             BIGINT       NOT NULL AUTO_INCREMENT,
+  change_no      VARCHAR(32)  NOT NULL,
+  item_id        BIGINT       NOT NULL,
+  item_name      VARCHAR(128) NOT NULL,
+  status         VARCHAR(16)  NOT NULL COMMENT 'APPLIED/PENDING/APPROVED/REJECTED',
+  applicant_id   BIGINT       NOT NULL,
+  applicant_name VARCHAR(64)  NOT NULL,
+  reason         VARCHAR(255)          DEFAULT NULL,
+  before_json    LONGTEXT     NOT NULL,
+  after_json     LONGTEXT     NOT NULL,
+  flow_id        VARCHAR(64)           DEFAULT NULL,
+  applied_at     DATETIME              DEFAULT NULL,
+  create_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_inv_change_no (change_no),
+  KEY idx_inv_change_item (item_id, status),
+  KEY idx_inv_change_flow (flow_id)
+) ENGINE=InnoDB COMMENT='用品资料修改日志及贵重用品修改审批';
+
+-- 用品进销存月报：来自“用品进销存”工作表，保留月度快照
+CREATE TABLE inv_stock_ledger (
+  id                BIGINT        NOT NULL AUTO_INCREMENT,
+  item_id           BIGINT        NOT NULL,
+  period            VARCHAR(7)    NOT NULL COMMENT '所属月份 yyyy-MM',
+  source_key        VARCHAR(128)  NOT NULL,
+  source_sheet      VARCHAR(64)   NOT NULL,
+  source_row        INT           NOT NULL,
+  serial_no         VARCHAR(32)            DEFAULT NULL,
+  item_name         VARCHAR(128)  NOT NULL,
+  category_name     VARCHAR(64)            DEFAULT NULL,
+  inbound_date      VARCHAR(64)            DEFAULT NULL,
+  location          VARCHAR(128)           DEFAULT NULL,
+  supplier          VARCHAR(255)           DEFAULT NULL,
+  unit              VARCHAR(32)            DEFAULT NULL,
+  opening_qty       DECIMAL(18,3) NOT NULL DEFAULT 0,
+  opening_price     DECIMAL(18,6) NOT NULL DEFAULT 0,
+  opening_amount    DECIMAL(18,6) NOT NULL DEFAULT 0,
+  purchase_qty      DECIMAL(18,3) NOT NULL DEFAULT 0,
+  purchase_price    DECIMAL(18,6) NOT NULL DEFAULT 0,
+  purchase_amount   DECIMAL(18,6) NOT NULL DEFAULT 0,
+  issue_qty         DECIMAL(18,3) NOT NULL DEFAULT 0,
+  issue_price       DECIMAL(18,6) NOT NULL DEFAULT 0,
+  issue_amount      DECIMAL(18,6) NOT NULL DEFAULT 0,
+  transfer_qty      DECIMAL(18,3) NOT NULL DEFAULT 0,
+  transfer_price    DECIMAL(18,6) NOT NULL DEFAULT 0,
+  transfer_amount   DECIMAL(18,6) NOT NULL DEFAULT 0,
+  profit_loss_qty   DECIMAL(18,3) NOT NULL DEFAULT 0,
+  profit_loss_price DECIMAL(18,6) NOT NULL DEFAULT 0,
+  profit_loss_amount DECIMAL(18,6) NOT NULL DEFAULT 0,
+  closing_qty       DECIMAL(18,3) NOT NULL DEFAULT 0,
+  closing_price     DECIMAL(18,6) NOT NULL DEFAULT 0,
+  closing_amount    DECIMAL(18,6) NOT NULL DEFAULT 0,
+  create_time       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_inv_ledger_source (source_key),
+  KEY idx_inv_ledger_item (item_id),
+  KEY idx_inv_ledger_period (period),
+  KEY idx_inv_ledger_name (item_name)
+) ENGINE=InnoDB COMMENT='用品进销存月报快照';
+
+-- 供应商入库明细：逐条保存供应商送货原始行；可编辑字段由业务层校验，金额字段由系统重算。
+CREATE TABLE inv_stock_inbound (
+  id                       BIGINT        NOT NULL AUTO_INCREMENT,
+  category_name            VARCHAR(64)            DEFAULT NULL,
+  estimate_label           VARCHAR(64)            DEFAULT NULL,
+  supplier_name            VARCHAR(255)  NOT NULL,
+  inbound_date             DATE          NOT NULL,
+  department_name          VARCHAR(64)            DEFAULT NULL,
+  material_name            VARCHAR(128)  NOT NULL,
+  spec                     VARCHAR(128)           DEFAULT NULL,
+  unit                     VARCHAR(32)   NOT NULL,
+  quantity                 DECIMAL(18,3) NOT NULL,
+  tax_excluded_unit_price  DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT '送货单价/抵扣税单价',
+  tax_excluded_amount      DECIMAL(18,2) NOT NULL DEFAULT 0 COMMENT '抵扣税金额',
+  checker                  VARCHAR(64)            DEFAULT NULL,
+  receiver                 VARCHAR(64)            DEFAULT NULL,
+  tax_rate                 VARCHAR(32)   NOT NULL DEFAULT '普票',
+  receipt_unit_price       DECIMAL(18,4) NOT NULL DEFAULT 0 COMMENT '送货单单价',
+  tax_amount               DECIMAL(18,2) NOT NULL DEFAULT 0 COMMENT '税额',
+  receipt_amount           DECIMAL(18,2) NOT NULL DEFAULT 0 COMMENT '送货单金额',
+  inbound_no               VARCHAR(64)            DEFAULT NULL,
+  invoice_type             VARCHAR(64)            DEFAULT NULL COMMENT '发票联',
+  plan_no                  VARCHAR(64)            DEFAULT NULL,
+  remark                   VARCHAR(255)           DEFAULT NULL,
+  period                   VARCHAR(7)    NOT NULL,
+  source_key               VARCHAR(160)  NOT NULL,
+  source_sheet             VARCHAR(64)   NOT NULL,
+  source_row               INT           NOT NULL,
+  create_time              DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time              DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  update_by                VARCHAR(64)            DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_inv_inbound_source (source_key),
+  KEY idx_inv_inbound_date (inbound_date),
+  KEY idx_inv_inbound_supplier (supplier_name),
+  KEY idx_inv_inbound_material (material_name),
+  KEY idx_inv_inbound_period (period)
+) ENGINE=InnoDB COMMENT='供应商入库明细';
+
+CREATE TABLE inv_stock_inbound_change_log (
+  id             BIGINT       NOT NULL AUTO_INCREMENT,
+  inbound_id     BIGINT       NOT NULL,
+  material_name  VARCHAR(128) NOT NULL,
+  operator       VARCHAR(64)  NOT NULL,
+  changes_json   LONGTEXT     NOT NULL,
+  create_time    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_inv_inbound_log (inbound_id, id)
+) ENGINE=InnoDB COMMENT='供应商入库明细修改日志';
 
 -- 安全库存告警记录
 CREATE TABLE inv_alert_log (

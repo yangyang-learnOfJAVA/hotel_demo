@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -271,7 +272,7 @@ public class DeliveryService {
         return board(id);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public DeliveryBoard confirm(Long id) {
         DeliveryView delivery = requireDraft(id);
         if (delivery.getLines().isEmpty()) {
@@ -283,7 +284,20 @@ public class DeliveryService {
         if (supplier.isEmpty()) {
             throw bad("确认实收前请填写供应商");
         }
+        // Serialize confirmations for the same supplier before checking the bill number.
+        if (StringUtils.hasText(deliveryNo)) {
+            ensureSupplier(supplier, actor().name());
+            jdbc.queryForList("""
+                    SELECT id FROM md_supplier
+                    WHERE supplier_name = ? AND deleted = 0 ORDER BY id FOR UPDATE
+                    """, Long.class, supplier);
+        }
         checkDuplicateConfirmed(supplier, deliveryNo, id);
+        // Use one lock order across bills that match the same requisitions.
+        delivery.getLines().stream().flatMap(line -> line.getMatches().stream())
+                .map(DeliveryLineMatch::getEntryId).distinct().sorted()
+                .forEach(entryId -> jdbc.queryForList(
+                        "SELECT id FROM pur_req_entry WHERE id = ? FOR UPDATE", String.class, entryId));
         Map<String, BigDecimal> currentQty = new LinkedHashMap<>();
         Map<String, BigDecimal> currentAmount = new LinkedHashMap<>();
         for (int index = 0; index < delivery.getLines().size(); index++) {
@@ -310,6 +324,9 @@ public class DeliveryService {
                 DeliveryMatchInfo candidate = findApprovedCandidate(match.getEntryId());
                 if (candidate == null || candidate.getQuantity().signum() == 0) {
                     throw bad("第 " + (index + 1) + " 行：匹配的申报不可用，请重新核对减量及审核状态");
+                }
+                if (!candidate.getUnit().equals(match.getReceivedUnit())) {
+                    throw bad("第 " + (index + 1) + " 行：申报单位已变化，请重新匹配后保存");
                 }
                 currentQty.merge(candidate.getId(), match.getReceivedQty(), BigDecimal::add);
                 currentAmount.merge(candidate.getId(), match.getAmount(), BigDecimal::add);
@@ -457,7 +474,7 @@ public class DeliveryService {
         delivery.setTotalAmount(plain(rs.getBigDecimal("total_amount")));
         delivery.setAttachUrl(rs.getString("attach_url"));
         delivery.setRawText(rs.getString("raw_text"));
-        delivery.setRecognitionNote(rs.getString("recognition_note"));
+        delivery.setRecognitionNote(DeliveryRecognitionNote.normalize(rs.getString("recognition_note")));
         delivery.setConfidence(plain(rs.getBigDecimal("confidence")));
         delivery.setStatus(rs.getString("status"));
         delivery.setRemark(rs.getString("remark"));
@@ -636,31 +653,25 @@ public class DeliveryService {
                 totalWeight = totalWeight.add(weight);
             }
         }
-        if (weightsKnown && totalWeight.compareTo(line.getQty().add(new BigDecimal("0.0005"))) > 0) {
+        if (totalWeight.compareTo(line.getQty().add(new BigDecimal("0.0005"))) > 0) {
             throw bad("第 " + displayedNo + " 行：各申报的计收数量合计 "
                     + plain(totalWeight).toPlainString() + " " + line.getUnit()
                     + "，不能超过送货数量 " + plain(line.getQty()).toPlainString() + " " + line.getUnit());
         }
         if (line.getAmount() != null) {
-            if (weightsKnown) {
-                for (int index = 0; index < matches.size(); index++) {
-                    BigDecimal weight = weights.get(index);
-                    BigDecimal allocated = line.getAmount().multiply(weight)
-                            .divide(line.getQty(), 2, RoundingMode.HALF_UP);
-                    matches.get(index).setAmount(plain(allocated));
-                }
-            } else {
-                BigDecimal receivedTotal = BigDecimal.ZERO;
-                for (DeliveryLineMatchRequest match : matches) {
-                    receivedTotal = receivedTotal.add(match.getReceivedQty());
-                }
-                if (receivedTotal.signum() > 0) {
-                    for (DeliveryLineMatchRequest match : matches) {
-                        BigDecimal allocated = line.getAmount().multiply(match.getReceivedQty())
-                                .divide(receivedTotal, 2, RoundingMode.HALF_UP);
-                        match.setAmount(plain(allocated));
-                    }
-                }
+            List<BigDecimal> shares = weightsKnown ? weights : matches.stream()
+                    .map(DeliveryLineMatchRequest::getReceivedQty).toList();
+            BigDecimal denominator = weightsKnown ? line.getQty()
+                    : shares.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+            // Round the cumulative share so splitting a line never creates extra cents.
+            BigDecimal cumulativeWeight = BigDecimal.ZERO;
+            BigDecimal previousAmount = BigDecimal.ZERO;
+            for (int index = 0; index < matches.size(); index++) {
+                cumulativeWeight = cumulativeWeight.add(shares.get(index)).min(denominator);
+                BigDecimal cumulativeAmount = line.getAmount().multiply(cumulativeWeight)
+                        .divide(denominator, 2, RoundingMode.HALF_UP);
+                matches.get(index).setAmount(plain(cumulativeAmount.subtract(previousAmount)));
+                previousAmount = cumulativeAmount;
             }
         }
         line.setMatches(matches);
@@ -710,13 +721,18 @@ public class DeliveryService {
         if (id == null) {
             throw bad("缺少送货单编号");
         }
+        List<String> statuses = jdbc.queryForList(
+                "SELECT status FROM pur_delivery WHERE id = ? AND deleted = 0 FOR UPDATE", String.class, id);
+        if (statuses.isEmpty()) {
+            throw bad("送货单不存在");
+        }
+        if (!"DRAFT".equals(statuses.get(0))) {
+            throw bad("已实收的送货单不能修改或删除");
+        }
         DeliveryView delivery = loadDeliveries().stream()
                 .filter(item -> id.equals(item.getId())).findFirst().orElse(null);
         if (delivery == null) {
             throw bad("送货单不存在");
-        }
-        if (!"DRAFT".equals(delivery.getStatus())) {
-            throw bad("已实收的送货单不能修改或删除");
         }
         return delivery;
     }

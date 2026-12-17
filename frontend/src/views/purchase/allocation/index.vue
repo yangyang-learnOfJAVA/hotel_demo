@@ -13,14 +13,49 @@
       <el-alert v-if="board.draftCount" type="warning" :closable="false" show-icon class="hint">
         当天有 {{ board.draftCount }} 张送货单尚未确认实收。<router-link to="/purchase/delivery">前往送货单</router-link>，打开“待确认”草稿，核对明细后点击“确认实收”；确认后本页刷新即可分配。
       </el-alert>
-      <el-empty v-if="!board.lines.length" description="当日暂无已确认送货明细" />
-      <template v-else>
-        <div class="actions filters">
-          <el-input v-model="keyword" clearable placeholder="搜索食材、供应商或单号" />
-          <el-checkbox v-model="remainingOnly">只看还有余量</el-checkbox>
+
+      <div class="summary">
+        <div class="summary-card">
+          <span>当前筛选送货行</span>
+          <strong>{{ board.total }}<small>条</small></strong>
         </div>
-        <el-empty v-if="!visibleLines.length" description="没有符合筛选条件的明细" />
-        <article v-for="line in visibleLines" :key="line.id" class="panel">
+        <div class="summary-card">
+          <span>送货金额</span>
+          <strong>{{ money(board.receiptAmount) }}<small>元</small></strong>
+        </div>
+        <div class="summary-card">
+          <span>已分配厨房成本</span>
+          <strong>{{ money(board.allocatedAmount) }}<small>元</small></strong>
+        </div>
+        <div class="summary-card">
+          <span>未分配金额</span>
+          <strong>{{ money(unallocatedAmount) }}<small>元</small></strong>
+        </div>
+      </div>
+      <p v-if="board.missingAmounts" class="hint">有 {{ board.missingAmounts }} 行缺少送货金额，未分配金额无法计算。</p>
+
+      <div class="filter-panel">
+        <el-input v-model="query.keyword" clearable placeholder="搜索食材、供应商或单号" @keyup.enter="search" />
+        <el-select v-model="query.stationId" clearable placeholder="已分配给厨房" @change="search">
+          <el-option v-for="station in board.stations" :key="station.id" :label="station.name" :value="station.id" />
+        </el-select>
+        <el-select v-model="query.supplier" clearable filterable placeholder="供应商" @change="search">
+          <el-option v-for="supplier in board.suppliers" :key="supplier" :label="supplier" :value="supplier" />
+        </el-select>
+        <el-select v-model="query.allocationStatus" @change="search">
+          <el-option label="全部状态" value="ALL" />
+          <el-option label="未分配" value="UNASSIGNED" />
+          <el-option label="部分分配" value="PARTIAL" />
+          <el-option label="已分完" value="FULL" />
+        </el-select>
+        <el-checkbox v-model="query.remainingOnly" @change="search">只看还有余量</el-checkbox>
+        <el-button type="primary" @click="search">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
+      </div>
+
+      <el-empty v-if="!board.total" :description="hasFilters ? '没有符合筛选条件的已确认送货明细' : '当日暂无已确认送货明细'" />
+      <template v-else>
+        <article v-for="line in board.lines" :key="line.id" class="panel">
           <div class="toolbar">
             <div>
               <h2>{{ line.itemName }}</h2>
@@ -35,6 +70,9 @@
             <span>已分 {{ formatQty(allocated(line)) }} {{ line.unit }}</span>
             <strong>剩余 {{ formatQty(remaining(line)) }} {{ line.unit }}</strong>
             <span>单价 {{ money(line.unitPrice) }} 元/{{ line.unit }}</span>
+            <span>送货金额 {{ yuan(line.amount) }}</span>
+            <span>已分金额 {{ yuan(splitTotal(line)) }}</span>
+            <strong>未分金额 {{ yuan(line.amount == null ? null : line.amount - splitTotal(line)) }}</strong>
           </div>
           <ul v-if="line.splits.length" class="splits">
             <li v-for="split in line.splits" :key="split.id">
@@ -44,6 +82,19 @@
             </li>
           </ul>
         </article>
+
+        <div class="pager">
+          <el-pagination
+            background
+            layout="total, sizes, prev, pager, next, jumper"
+            :total="board.total"
+            :current-page="board.pageNum"
+            :page-size="board.pageSize"
+            :page-sizes="[10, 20, 50]"
+            @current-change="onPage"
+            @size-change="onSize"
+          />
+        </div>
       </template>
     </template>
 
@@ -79,7 +130,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { fetchKitchenAllocations, saveKitchenAllocation, type KitchenAllocationBoard, type KitchenAllocationLine } from '@/api/purchase'
@@ -90,17 +141,19 @@ const route = useRoute()
 const date = ref(purchaseDate(route.query.date))
 const board = ref<KitchenAllocationBoard | null>(null)
 const loading = ref(false), failed = ref(false), open = ref(false), saving = ref(false)
-const keyword = ref(''), remainingOnly = ref(false)
+const query = reactive({
+  pageNum: 1,
+  pageSize: 10,
+  keyword: '',
+  remainingOnly: false,
+  stationId: undefined as number | undefined,
+  supplier: '',
+  allocationStatus: 'ALL',
+})
 const selected = ref<KitchenAllocationLine | null>(null)
 const selectedDate = ref('')
 const rows = ref<{ key: number; stationId: number | null; quantity: number | undefined; remark: string }[]>([])
 let key = 0, requestId = 0
-const visibleLines = computed(() => {
-  const term = keyword.value.trim().toLowerCase()
-  return (board.value?.lines ?? []).filter(line =>
-    (!remainingOnly.value || (remaining(line) ?? 0) > 0) &&
-    [line.itemName, line.supplier, line.deliveryNo || line.deliveryId].some(value => value?.toLowerCase().includes(term)))
-})
 const stations = computed(() => {
   const options = new Map((board.value?.stations ?? []).map(station => [station.id, station]))
   for (const split of selected.value?.splits ?? []) {
@@ -108,28 +161,84 @@ const stations = computed(() => {
   }
   return [...options.values()]
 })
+const hasFilters = computed(() => !!query.keyword.trim() || query.remainingOnly || query.stationId != null ||
+  !!query.supplier || query.allocationStatus !== 'ALL')
+const unallocatedAmount = computed(() => {
+  if (!board.value || board.value.missingAmounts) return null
+  return board.value.receiptAmount - board.value.allocatedAmount
+})
 const editTotal = computed(() => rows.value.reduce((sum, row) => sum + Math.round((row.quantity ?? 0) * 1000), 0) / 1000)
 const editRemaining = computed(() => (Math.round((selected.value?.quantity ?? 0) * 1000) - Math.round(editTotal.value * 1000)) / 1000)
 const canSave = computed(() => selected.value && !saving.value && editRemaining.value >= 0 &&
   (rows.value.length > 0 || selected.value.splits.length > 0) &&
   rows.value.every(row => row.stationId && (row.quantity ?? 0) > 0))
 
+function yuan(value: number | null | undefined) {
+  return value == null ? '—' : `${money(value)} 元`
+}
+
+function splitTotal(line: KitchenAllocationLine) {
+  return line.splits.reduce((sum, split) => sum + Number(split.amount || 0), 0)
+}
+
 async function load() {
   const id = ++requestId
   loading.value = true
   failed.value = false
   try {
-    const next = await fetchKitchenAllocations(date.value)
-    if (id === requestId) board.value = next
+    const next = await fetchKitchenAllocations(date.value, {
+      pageNum: query.pageNum,
+      pageSize: query.pageSize,
+      keyword: query.keyword.trim() || undefined,
+      remainingOnly: query.remainingOnly || undefined,
+      stationId: query.stationId,
+      supplier: query.supplier || undefined,
+      allocationStatus: query.allocationStatus === 'ALL' ? undefined : query.allocationStatus,
+    })
+    if (id === requestId) {
+      if (!next.total && query.pageNum > 1) {
+        query.pageNum = 1
+        void load()
+        return
+      }
+      board.value = next
+    }
   } catch {
     if (id === requestId) failed.value = true
   } finally {
     if (id === requestId) loading.value = false
   }
 }
+
+function search() {
+  query.pageNum = 1
+  void load()
+}
+
+function resetFilters() {
+  query.keyword = ''
+  query.remainingOnly = false
+  query.stationId = undefined
+  query.supplier = ''
+  query.allocationStatus = 'ALL'
+  search()
+}
+
+function onPage(page: number) {
+  query.pageNum = page
+  void load()
+}
+
+function onSize(size: number) {
+  query.pageSize = size
+  query.pageNum = 1
+  void load()
+}
+
 function addRow() {
   rows.value.push({ key: ++key, stationId: null, quantity: undefined, remark: '' })
 }
+
 function edit(line: KitchenAllocationLine) {
   selected.value = line
   selectedDate.value = date.value
@@ -139,6 +248,7 @@ function edit(line: KitchenAllocationLine) {
   if (!rows.value.length && stations.value.length) addRow()
   open.value = true
 }
+
 async function save() {
   const line = selected.value
   if (!line || !canSave.value) return
@@ -155,7 +265,12 @@ async function save() {
     saving.value = false
   }
 }
-watch(date, () => { board.value = null; void load() }, { immediate: true })
+
+watch(date, () => {
+  board.value = null
+  query.pageNum = 1
+  void load()
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -166,15 +281,24 @@ p, small { color: #586e83; }
 .toolbar, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .toolbar { justify-content: space-between; }
 .actions :deep(.el-input) { max-width: 250px; }
-.filters, .amounts { margin: 14px 0; }
+.amounts { margin: 14px 0; }
+.summary { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 12px; margin: 14px 0 8px; }
+.summary-card { padding: 14px 16px; background: #fff; border: 1px solid #dce4ec; border-radius: 12px; }
+.summary-card span { display: block; color: #667b90; font-size: 12px; }
+.summary-card strong { display: block; margin-top: 6px; color: #243e58; font-size: 24px; }
+.summary-card small { margin-left: 4px; font-size: 12px; font-weight: 400; }
+.filter-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; padding: 12px; background: #fff; border: 1px solid #dce4ec; border-radius: 12px; }
+.filter-panel :deep(.el-input), .filter-panel :deep(.el-select) { width: 200px; }
 .panel { margin-bottom: 12px; padding: 16px; background: white; border: 1px solid #dce4ec; border-radius: 12px; overflow-wrap: anywhere; }
 a { color: #285b85; }
 .splits { margin-bottom: 0; padding-left: 20px; }
 .splits li + li { margin-top: 6px; }
 .splits small { display: block; }
 .hint { color: #806632; }
+.pager { display: flex; justify-content: flex-end; margin-top: 16px; }
 .editor { display: grid; grid-template-columns: 1fr 1fr; margin: 12px 0; gap: 10px; border: 1px solid #dce4ec; border-radius: 8px; }
 .editor label { display: grid; gap: 5px; }
 .editor :deep(.el-input-number) { width: 100%; }
-@media (max-width: 550px) { .editor { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .summary { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 550px) { .summary { grid-template-columns: 1fr; } .editor { grid-template-columns: 1fr; } .pager { justify-content: flex-start; overflow-x: auto; } }
 </style>

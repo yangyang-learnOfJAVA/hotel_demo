@@ -23,6 +23,20 @@ export function formatQty(value?: number | string | null) {
   return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format(n)
 }
 
+export function formatPrice(value?: number | string | null) {
+  if (value === null || value === undefined || value === '') return '—'
+  const n = Number(value)
+  if (Number.isNaN(n)) return String(value)
+  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 }).format(n)
+}
+
+export function formatMoney(value?: number | string | null) {
+  if (value === null || value === undefined || value === '') return '—'
+  const n = Number(value)
+  if (Number.isNaN(n)) return String(value)
+  return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
+}
+
 export function kindLabel(kind?: string, customName?: string) {
   if (kind === 'KITCHEN') return '食材厨房'
   if (kind === 'OFFICE') return '办公用品'

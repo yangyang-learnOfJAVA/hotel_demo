@@ -8,7 +8,7 @@ import com.hotel.inventory.apply.domain.InvApply;
 
 public interface ApplyService {
 
-    /** 整单校验库存，任一不足则全部回滚。 */
+    /** 所有登录员工可提交；进入管理员初审，终审通过时再整单校验库存并扣减。 */
     InvApply create(ApplyCreateRequest request);
 
     InvApply review(Long id, ApplyReviewDecision decision);

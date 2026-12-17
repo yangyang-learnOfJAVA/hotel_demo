@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 
 /**
  * 新增或修改用品。修改时忽略 quantity，数量只能走入库或申领。
+ * 编辑前后任一方为贵重品时，修改提交模拟飞书审批而不是立即生效。
  */
 @Data
 public class StockSaveRequest {
@@ -25,4 +26,6 @@ public class StockSaveRequest {
     private String alertMobile;
     private String remark;
     private Integer status;
+    /** 编辑用品时可选填写的修改原因，写入修改日志。 */
+    private String changeReason;
 }

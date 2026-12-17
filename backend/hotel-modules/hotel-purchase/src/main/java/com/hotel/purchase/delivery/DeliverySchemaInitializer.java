@@ -25,11 +25,21 @@ public class DeliverySchemaInitializer implements ApplicationRunner {
         ensureLineColumns();
         ensureReceiptColumns();
         ensureMatchTable();
+        clearObsoleteMockRecognitionNotes();
         ensureIndex("pur_delivery", "idx_pur_del_status", "(status, create_time)");
         ensureIndex("pur_delivery", "idx_pur_del_hash", "(file_hash)");
         ensureIndex("pur_delivery_line", "idx_pur_dl_entry", "(matched_entry_id)");
         ensureIndex("pur_delivery_line", "idx_pur_dl_type", "(match_type)");
         log.info("送货单表结构检查完成");
+    }
+
+    private void clearObsoleteMockRecognitionNotes() {
+        int cleared = jdbc.update(
+                "UPDATE pur_delivery SET recognition_note = NULL WHERE recognition_note = ?",
+                DeliveryRecognitionNote.LEGACY_MOCK_NOTE);
+        if (cleared > 0) {
+            log.info("已清理旧版本未配置模型识别提示 {} 条", cleared);
+        }
     }
 
     private void ensureMatchTable() {

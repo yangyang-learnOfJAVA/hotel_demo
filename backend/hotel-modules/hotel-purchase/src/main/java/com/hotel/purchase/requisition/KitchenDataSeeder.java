@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.annotation.Order;
@@ -68,30 +69,26 @@ public class KitchenDataSeeder implements ApplicationRunner {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
 
+    @Value("${hotel.demo.enabled:false}")
+    private boolean demoEnabled;
+
     @Override
     public void run(ApplicationArguments args) {
         ensureSchema();
         jdbc.update("UPDATE sys_station SET station_name = '外卖（度假小厨）' WHERE station_code = 'TAKEOUT' AND deleted = 0");
         ensureRole();
-        ensureBuyer();
-        STAFF.forEach(this::ensureStaff);
-        jdbc.update("UPDATE sys_user SET real_name='王采购' WHERE username='buyer' AND real_name='王采购（演示）'");
-        jdbc.update("""
-                UPDATE sys_user u JOIN sys_station s ON u.station_id=s.id
-                JOIN sys_user_role ur ON ur.user_id=u.id JOIN sys_role r ON r.id=ur.role_id
-                SET u.real_name=CONCAT(s.station_name,'部门主管')
-                WHERE r.role_code='KITCHEN' AND u.deleted=0 AND s.deleted=0 AND r.deleted=0
-                  AND u.real_name<>CONCAT(s.station_name,'部门主管')
-                """);
-        for (String table : List.of("pur_req_entry", "pur_food_loss")) {
-            jdbc.update("UPDATE " + table + " SET person_name=CONCAT(station_name,'部门主管') WHERE person_name LIKE '%员工（演示）'");
+        if (demoEnabled) {
+            ensureBuyer();
+            STAFF.forEach(this::ensureStaff);
         }
         try {
             importCatalogIfEmpty();
             importPreciousIfEmpty();
-            importHistoryIfEmpty();
-            importSamplesIfEmpty();
-            importLossesIfEmpty();
+            if (demoEnabled) {
+                importHistoryIfEmpty();
+                importSamplesIfEmpty();
+                importLossesIfEmpty();
+            }
             jdbc.update("""
                     INSERT INTO pur_kitchen_clock (id, updated_at) VALUES (1, NOW(3))
                     ON DUPLICATE KEY UPDATE id = id

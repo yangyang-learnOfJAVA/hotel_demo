@@ -19,8 +19,17 @@ public class KitchenAllocationController {
     }
 
     @GetMapping
-    public R<KitchenAllocationService.Board> board(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return R.ok(service.board(date));
+    public R<KitchenAllocationService.PageBoard> page(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "10") int pageSize,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "false") boolean remainingOnly,
+            @RequestParam(required = false) Long stationId,
+            @RequestParam(required = false) String supplier,
+            @RequestParam(required = false) String allocationStatus) {
+        return R.ok(service.page(date, pageNum, pageSize, keyword, remainingOnly,
+                stationId, supplier, allocationStatus));
     }
 
     @PutMapping("/{lineId}")

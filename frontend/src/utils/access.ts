@@ -4,7 +4,6 @@ export function navigation(user: UserInfo | null) {
   const role = user?.roles?.[0]
   const admin = role === 'ADMIN'
   const warehouse = role === 'WAREHOUSE'
-  const applicant = role === 'APPLICANT'
   const buyer = role === 'BUYER'
   const kitchen = role === 'KITCHEN' && !!user?.stationName
   const groups: { title: string; key: string; links: { path: string; title: string }[] }[] = []
@@ -26,7 +25,9 @@ export function navigation(user: UserInfo | null) {
   ])
   group('inventory', '库存申领', [
     [admin || warehouse, 'stock', '用品库存'],
-    [admin || warehouse || applicant, 'apply', warehouse ? '申领记录' : '申领备案'],
+    // 所有登录员工都可发起用品申领；审批与抄送使用同一套本地模拟飞书流程。
+    [!!role, 'apply', '申领备案'],
+    [!!role, 'approval', '用品审批'],
     [admin || warehouse, 'alert', '安全库存告警'],
     [admin || warehouse, 'check', '贵重品账实'],
   ])

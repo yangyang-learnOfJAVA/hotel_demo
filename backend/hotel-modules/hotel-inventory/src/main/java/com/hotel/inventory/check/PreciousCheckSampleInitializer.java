@@ -11,6 +11,7 @@ import com.hotel.inventory.support.BizNos;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -25,6 +26,7 @@ import java.util.List;
 @Component
 @Order(45)
 @Profile("dev")
+@ConditionalOnProperty(name = "hotel.demo.enabled", havingValue = "true")
 @RequiredArgsConstructor
 class PreciousCheckSampleInitializer implements ApplicationRunner {
     private final InvCheckMapper checks;

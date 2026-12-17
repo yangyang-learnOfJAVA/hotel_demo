@@ -97,6 +97,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/inventory/apply/index.vue'),
       },
       {
+        path: 'inventory/approval',
+        name: 'inventory-approval',
+        meta: { title: '用品审批', module: 'inventory' },
+        component: () => import('@/views/inventory/approval/index.vue'),
+      },
+      {
         path: 'inventory/alert',
         name: 'inventory-alert',
         meta: { title: '安全库存告警', module: 'inventory' },

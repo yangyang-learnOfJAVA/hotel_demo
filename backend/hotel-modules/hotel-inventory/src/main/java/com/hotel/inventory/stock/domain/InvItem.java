@@ -1,6 +1,7 @@
 package com.hotel.inventory.stock.domain;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.hotel.common.core.domain.BaseEntity;
@@ -37,4 +38,12 @@ public class InvItem extends BaseEntity {
     /** 1 启用 0 停用 */
     private Integer status;
     private String remark;
+
+    /** 是否有待审批的贵重用品修改。仅用于接口返回，不是表字段。 */
+    @TableField(exist = false)
+    private Boolean pendingApproval;
+    @TableField(exist = false)
+    private String pendingFlowId;
+    @TableField(exist = false)
+    private String pendingChangeNo;
 }

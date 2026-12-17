@@ -1,5 +1,5 @@
 import request from '@/utils/request'
-import type { ApiResult } from '@/types/api'
+import type { ApiResult, PageQuery } from '@/types/api'
 
 export interface PreciousReceipt {
   eventId: string
@@ -315,6 +315,13 @@ export interface KitchenAllocationBoard {
   draftCount: number
   stations: { id: number; name: string }[]
   lines: KitchenAllocationLine[]
+  total: number
+  pageNum: number
+  pageSize: number
+  suppliers: string[]
+  receiptAmount: number
+  allocatedAmount: number
+  missingAmounts: number
 }
 
 export interface DailyCost {
@@ -328,8 +335,18 @@ export interface DailyCost {
   lines: KitchenAllocationLine[]
 }
 
-export function fetchKitchenAllocations(date: string) {
-  return request.get<ApiResult<KitchenAllocationBoard>>('/purchase/allocations', { params: { date } }).then(take)
+export interface KitchenAllocationQuery extends PageQuery {
+  keyword?: string
+  remainingOnly?: boolean
+  stationId?: number
+  supplier?: string
+  allocationStatus?: string
+}
+
+export function fetchKitchenAllocations(date: string, params: KitchenAllocationQuery = {}) {
+  return request.get<ApiResult<KitchenAllocationBoard>>('/purchase/allocations', {
+    params: { date, ...params },
+  }).then(take)
 }
 
 export function saveKitchenAllocation(lineId: string, date: string, version: string,

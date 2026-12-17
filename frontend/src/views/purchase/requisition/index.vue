@@ -471,6 +471,7 @@ import {
   type KitchenRequisition,
   type KitchenStatus,
 } from '@/api/purchase'
+import { formatQty } from '@/utils/format'
 import { quantity, parseOrder, validRequisitionQuantity } from '@/utils/quantity'
 import { materialSuggestions, needsNameConfirmation } from '@/utils/materialMatch'
 import PreciousTrace from './PreciousTrace.vue'
@@ -658,8 +659,8 @@ const groupedLosses = computed(() => {
   }
   for (const [name, group] of groups) {
     const totals = [...(sums.get(name) ?? new Map()).entries()]
-    group.usage = totals.filter(([key]) => key.startsWith('USAGE\u0000')).map(([key, value]) => `${quantity(value)} ${key.split('\u0000')[1]}`).join(' / ')
-    group.loss = totals.filter(([key]) => key.startsWith('LOSS\u0000')).map(([key, value]) => `${quantity(value)} ${key.split('\u0000')[1]}`).join(' / ')
+    group.usage = totals.filter(([key]) => key.startsWith('USAGE\u0000')).map(([key, value]) => `${formatQty(value)} ${key.split('\u0000')[1]}`).join(' / ')
+    group.loss = totals.filter(([key]) => key.startsWith('LOSS\u0000')).map(([key, value]) => `${formatQty(value)} ${key.split('\u0000')[1]}`).join(' / ')
   }
   return [...groups.values()]
 })

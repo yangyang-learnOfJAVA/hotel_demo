@@ -56,7 +56,8 @@ public class DeliveryTraceSource {
                 rs.getString("product_name"), rs.getBigDecimal("qty"), rs.getString("unit"),
                 rs.getBigDecimal("unit_price"), rs.getBigDecimal("amount"),
                 rs.getString("confirmed_by"), rs.getString("confirmed_at"),
-                rs.getString("recognition_note"), names.getOrDefault(rs.getLong("line_id"), List.of())), date);
+                DeliveryRecognitionNote.normalize(rs.getString("recognition_note")),
+                names.getOrDefault(rs.getLong("line_id"), List.of())), date);
         Integer drafts = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM pur_delivery
                 WHERE deleted = 0 AND status = 'DRAFT' AND delivery_date = ?

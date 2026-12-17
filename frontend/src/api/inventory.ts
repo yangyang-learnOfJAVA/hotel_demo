@@ -3,6 +3,7 @@ import request from '@/utils/request'
 import type {
   AlertLog,
   AlertQuery,
+  ApprovalBoard,
   ApiResult,
   ApplyCreate,
   ApplyOrder,
@@ -17,6 +18,16 @@ import type {
   PageResult,
   StockQuery,
   StockSave,
+  StockChangeLog,
+  StockChangeQuery,
+  StockInbound,
+  StockInboundChangeLog,
+  StockInboundOptions,
+  StockInboundQuery,
+  StockInboundSummary,
+  StockInboundUpdate,
+  StockLedger,
+  StockLedgerQuery,
   StockTxn,
 } from '@/types/api'
 
@@ -42,6 +53,48 @@ export function inboundStock(id: number, body: InboundBody) {
 
 export function pageStockTxns(id: number, params: PageQuery) {
   return request.get<ApiResult<PageResult<StockTxn>>>(`/inventory/stocks/${id}/txns`, { params }).then(take)
+}
+
+export function pageStockLedger(params: StockLedgerQuery) {
+  return request.get<ApiResult<PageResult<StockLedger>>>('/inventory/stocks/ledger', { params }).then(take)
+}
+
+export function pageStockChanges(params: StockChangeQuery) {
+  return request.get<ApiResult<PageResult<StockChangeLog>>>('/inventory/stocks/change-logs', { params }).then(take)
+}
+
+export function reviewStockChange(id: number, decision: 'APPROVED' | 'REJECTED', remark?: string) {
+  return request
+    .patch<ApiResult<StockChangeLog>>(`/inventory/stocks/change-logs/${id}/approval`, { decision, remark })
+    .then(take)
+}
+
+export function pageStockInbounds(params: StockInboundQuery) {
+  return request.get<ApiResult<PageResult<StockInbound>>>('/inventory/stock-inbounds', { params }).then(take)
+}
+
+export function summarizeStockInbounds(params: Omit<StockInboundQuery, 'pageNum' | 'pageSize'>, groupBy: 'day' | 'month') {
+  return request
+    .get<ApiResult<StockInboundSummary>>('/inventory/stock-inbounds/summary', { params: { ...params, groupBy } })
+    .then(take)
+}
+
+export function fetchStockInboundOptions() {
+  return request.get<ApiResult<StockInboundOptions>>('/inventory/stock-inbounds/options').then(take)
+}
+
+export function updateStockInbound(id: number, body: StockInboundUpdate) {
+  return request.put<ApiResult<StockInbound>>(`/inventory/stock-inbounds/${id}`, body).then(take)
+}
+
+export function fetchStockInboundLogs(id: number) {
+  return request.get<ApiResult<StockInboundChangeLog[]>>(`/inventory/stock-inbounds/${id}/logs`).then(take)
+}
+
+export function importStockInbounds(file: Blob) {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post<ApiResult<number>>('/inventory/stock-inbounds/import', form).then(take)
 }
 
 export function importStocks(file: Blob) {
@@ -89,6 +142,24 @@ export function createApply(body: ApplyCreate) {
 
 export function reviewApply(id: number, decision: 'APPROVED' | 'REJECTED', remark?: string) {
   return request.patch<ApiResult<ApplyOrder>>(`/inventory/applies/${id}/approval`, { decision, remark }).then(take)
+}
+
+export function fetchInventoryApprovalBoard(businessType?: string) {
+  return request
+    .get<ApiResult<ApprovalBoard>>('/inventory/approvals/board', { params: { businessType } })
+    .then(take)
+}
+
+export function approveInventoryFlow(flowId: string, comment?: string) {
+  return request.post<ApiResult<ApprovalBoard>>(`/inventory/approvals/${flowId}/approve`, { comment }).then(take)
+}
+
+export function rejectInventoryFlow(flowId: string, comment: string) {
+  return request.post<ApiResult<ApprovalBoard>>(`/inventory/approvals/${flowId}/reject`, { comment }).then(take)
+}
+
+export function readInventoryApprovalCc(ccId: number) {
+  return request.post<ApiResult<ApprovalBoard>>(`/inventory/approvals/cc/${ccId}/read`).then(take)
 }
 
 export function pageAlerts(params: AlertQuery) {

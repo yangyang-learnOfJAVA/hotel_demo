@@ -7,6 +7,7 @@ import com.hotel.inventory.stock.mapper.InvStockTxnMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,6 +21,7 @@ import java.util.List;
 @Component
 @Order(35)
 @Profile("dev")
+@ConditionalOnProperty(name = "hotel.demo.enabled", havingValue = "true")
 @RequiredArgsConstructor
 class InventorySampleStockInitializer implements ApplicationRunner {
     private final InvItemMapper items;

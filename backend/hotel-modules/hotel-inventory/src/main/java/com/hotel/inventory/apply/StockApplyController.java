@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 申领备案（无审批）。必须留下：谁、什么、多少、何时。
+ * 用品申领备案与审批入口。所有已登录员工可发起，
+ * 管理员初审 → 采购复核，终审通过后才扣库存。
  */
 @RestController
 @RequestMapping("/api/inventory/applies")
