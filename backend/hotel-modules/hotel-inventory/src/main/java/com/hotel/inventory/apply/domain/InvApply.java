@@ -1,0 +1,36 @@
+package com.hotel.inventory.apply.domain;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.hotel.common.core.domain.BaseEntity;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+
+import java.util.List;
+
+/**
+ * 申领单头 inv_apply。备案即生效，没有审批状态流转。
+ */
+@Data
+@EqualsAndHashCode(callSuper = true)
+@TableName("inv_apply")
+public class InvApply extends BaseEntity {
+
+    @TableId(type = IdType.AUTO)
+    private Long id;
+    private String applyNo;
+    private Long applicantId;
+    private String applicantName;
+    private String purpose;
+    /** DONE 已扣库存 */
+    private String status;
+    private String remark;
+
+    /** 明细，查询时组装，不是表字段。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @TableField(exist = false)
+    private List<InvApplyLine> lines;
+}

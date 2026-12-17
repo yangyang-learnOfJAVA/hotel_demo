@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict'
+import { parseOrder } from '../src/utils/quantity.ts'
+const expected = [
+  { itemName: '大鲈鱼', quantity: 5, unit: '斤' },
+  { itemName: '小白菜', quantity: 3, unit: '斤' },
+]
+for (const input of ['明天要五金大鲈鱼三斤小白菜','五斤大鲈鱼和三斤小白菜','大鲈鱼五斤小白菜三斤','明天要 5 斤大鲈鱼，再要 3 斤小白菜','大鲈鱼五金，小白菜三斤']) {
+  assert.deepEqual(parseOrder(input).items, expected, input)
+}
+assert.deepEqual(parseOrder('明天要五金大鲈鱼三斤小白菜').corrections,['五金 → 五斤'])
+assert.deepEqual(parseOrder('三文鱼十二斤，10头鲍鱼六个，半斤金针菇，黄瓜').items, [
+  { itemName: '三文鱼', quantity: 12, unit: '斤' },
+  { itemName: '10头鲍鱼', quantity: 6, unit: '个' },
+  { itemName: '金针菇', quantity: 0.5, unit: '斤' },
+])
+assert.deepEqual(parseOrder('白菜两斤，黄瓜').failures,['黄瓜'])
+assert.deepEqual(parseOrder('五斤三斤白菜').items,[])

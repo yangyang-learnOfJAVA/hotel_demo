@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.hotel</groupId>
+        <artifactId>hotel-modules</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>hotel-integration</artifactId>
+    <name>hotel-integration</name>
+    <description>大模型识别、短信、对象存储。只暴露接口，业务模块依赖接口不依赖具体厂商。</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-framework</artifactId>
+        </dependency>
+    </dependencies>
+</project>

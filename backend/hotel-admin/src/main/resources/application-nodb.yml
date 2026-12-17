@@ -1,0 +1,6 @@
+# 无 MySQL 时验证骨架：mvn -pl hotel-admin spring-boot:run -Dspring-boot.run.profiles=nodb
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration

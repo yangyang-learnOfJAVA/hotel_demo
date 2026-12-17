@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.hotel</groupId>
+        <artifactId>hotel-modules</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>hotel-system</artifactId>
+    <name>hotel-system</name>
+    <description>登录、用户、角色、岗位。其他业务模块不要在这里写请配或库存。</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-framework</artifactId>
+        </dependency>
+    </dependencies>
+</project>

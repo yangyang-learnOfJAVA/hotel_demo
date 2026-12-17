@@ -1,0 +1,17 @@
+spring:
+  config:
+    import: "optional:file:../../.env[.properties],optional:file:../.env[.properties],optional:file:./.env[.properties]"
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3307/hotel_mgmt?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: hotel
+    password: ${MYSQL_PASSWORD}
+  # 骨架阶段无 Redis 也可启动；接入缓存时打开
+  # data:
+  #   redis:
+  #     host: 127.0.0.1
+  #     port: 6379
+
+logging:
+  level:
+    com.hotel: debug

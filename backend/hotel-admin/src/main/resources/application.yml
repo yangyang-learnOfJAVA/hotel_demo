@@ -1,0 +1,62 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: hotel-admin
+  profiles:
+    active: dev
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+      id-type: auto
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+knife4j:
+  enable: true
+
+logging:
+  level:
+    com.hotel: info
+
+# 未配置 llm.api-key 时走本地 Mock；api-key 与 api-url 同时存在才请求远端
+# sms.provider：logging 只打日志 | aliyun 为生产骨架（接入 SDK 前同样只打日志）
+hotel:
+  jwt:
+    secret: ${HOTEL_JWT_SECRET:${random.uuid}${random.uuid}}
+    expire-hours: 24
+  llm:
+    enabled: true
+    api-key: ${HOTEL_LLM_API_KEY:}
+    api-url: ${HOTEL_LLM_API_URL:}
+    model: gpt-4o-mini
+  sms:
+    provider: logging
+    sign-name:
+    template-code:
+    access-key-id: ${HOTEL_SMS_ACCESS_KEY_ID:}
+    access-key-secret: ${HOTEL_SMS_ACCESS_KEY_SECRET:}
+  storage:
+    local-dir: ./uploads

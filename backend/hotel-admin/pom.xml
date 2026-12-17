@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.hotel</groupId>
+        <artifactId>hotel-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>hotel-admin</artifactId>
+    <name>hotel-admin</name>
+    <description>启动模块。只放 Application 与配置，不写业务代码。</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-system</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-masterdata</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-purchase</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-inventory</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-integration</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <configuration>
+                        <skip>false</skip>
+                        <mainClass>com.hotel.HotelAdminApplication</mainClass>
+                    </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.hotel</groupId>
+        <artifactId>hotel-modules</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>hotel-purchase</artifactId>
+    <name>hotel-purchase</name>
+    <description>请配、送货实收、厨房分发、日成本。同一采购日限界上下文，包内再按子域拆。</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-framework</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-masterdata</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.hotel</groupId>
+            <artifactId>hotel-integration</artifactId>
+        </dependency>
+    </dependencies>
+</project>

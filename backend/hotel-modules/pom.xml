@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.hotel</groupId>
+        <artifactId>hotel-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>hotel-modules</artifactId>
+    <packaging>pom</packaging>
+    <name>hotel-modules</name>
+    <description>业务模块聚合。按限界上下文拆分，模块间禁止循环依赖。</description>
+
+    <modules>
+        <module>hotel-system</module>
+        <module>hotel-masterdata</module>
+        <module>hotel-purchase</module>
+        <module>hotel-inventory</module>
+        <module>hotel-integration</module>
+    </modules>
+</project>

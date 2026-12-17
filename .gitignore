@@ -1,0 +1,48 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Java / Maven
+target/
+.mvn/wrapper/maven-wrapper.jar
+*.class
+*.log
+*.jar
+*.war
+hs_err_pid*
+
+# Node
+node_modules/
+dist/
+.cache/
+*.local
+npm-debug.log*
+.pnpm-debug.log*
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+application-local.yml
+**/application-local.yml
+
+# Uploads / OCR temp
+uploads/
+tmp/
+logs/
+
+.local-work/
+
+# Local business workbooks, agreements and photographed forms
+scripts/source-materials/
+
+# Generated TypeScript state and local procurement history
+*.tsbuildinfo
+**/kitchen/requisition-history.json
+**/kitchen/historic-references.json
