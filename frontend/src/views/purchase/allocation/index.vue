@@ -10,7 +10,9 @@
     </header>
     <el-alert v-if="failed" title="读取送货明细失败，请刷新重试" type="error" :closable="false" />
     <template v-if="board">
-      <p v-if="board.draftCount" class="hint">当天有 {{ board.draftCount }} 张送货草稿，确认实收后可分配。</p>
+      <el-alert v-if="board.draftCount" type="warning" :closable="false" show-icon class="hint">
+        当天有 {{ board.draftCount }} 张送货单尚未确认实收。<router-link to="/purchase/delivery">前往送货单</router-link>，打开“待确认”草稿，核对明细后点击“确认实收”；确认后本页刷新即可分配。
+      </el-alert>
       <el-empty v-if="!board.lines.length" description="当日暂无已确认送货明细" />
       <template v-else>
         <div class="actions filters">

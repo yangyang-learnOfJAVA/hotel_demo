@@ -30,7 +30,6 @@ export function navigation(user: UserInfo | null) {
     [admin || warehouse, 'alert', '安全库存告警'],
     [admin || warehouse, 'check', '贵重品账实'],
   ])
-  group('master', '主数据', [[admin, 'supplier', '供应商']])
   group('system', '系统管理', [[admin, 'user', '账号与权限']])
   return groups
 }

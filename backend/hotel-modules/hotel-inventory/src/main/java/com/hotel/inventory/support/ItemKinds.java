@@ -5,7 +5,7 @@ import com.hotel.common.exception.BizException;
 import org.springframework.util.StringUtils;
 
 /**
- * 种类只接受食材厨房 / KITCHEN、办公 / OFFICE。
+ * Built-in item categories plus normalized custom categories.
  */
 public final class ItemKinds {
 
@@ -23,6 +23,16 @@ public final class ItemKinds {
         if ("OFFICE".equalsIgnoreCase(value) || value.contains("办公")) {
             return ItemCategoryKind.OFFICE.getCode();
         }
-        throw new BizException("种类仅支持食材厨房/KITCHEN 或 办公/OFFICE");
+        if (value.length() > 32 || value.contains("/") || value.contains("\\")) {
+            throw new BizException("自定义分类最多 32 字，不能包含斜线");
+        }
+        return "CUSTOM";
+    }
+
+    public static String displayName(String kind, String customName) {
+        if ("KITCHEN".equals(kind)) return "食材厨房";
+        if ("OFFICE".equals(kind)) return "办公用品";
+        if ("CUSTOM".equals(kind)) return customName;
+        return customName == null || customName.isBlank() ? kind : customName;
     }
 }

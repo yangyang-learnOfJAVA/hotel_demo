@@ -16,6 +16,7 @@ public class StockSaveRequest {
     private String itemName;
     @NotBlank(message = "种类不能为空")
     private String kind;
+    private String kindName;
     private String spec;
     private String unit;
     private BigDecimal quantity;

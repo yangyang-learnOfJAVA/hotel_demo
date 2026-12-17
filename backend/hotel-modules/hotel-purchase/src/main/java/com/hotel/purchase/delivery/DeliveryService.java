@@ -169,9 +169,6 @@ public class DeliveryService {
             if (recognized.lines() == null || recognized.lines().isEmpty()) {
                 notes.add("未识别到明细，请手工补录");
             }
-            if (!remoteReady()) {
-                notes.add("当前未配置远程大模型，已生成本地样例识别结果，请逐行核对");
-            }
         }
         String note = clip(String.join("；", notes), 500);
         Actor actor = actor();

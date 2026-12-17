@@ -7,7 +7,7 @@
         <p>查看已确认送货原行与报损记录，保留来源单据和原始计量单位</p>
       </div>
       <div class="trace-actions">
-        <TraceImportPanel v-if="board?.lossDetailsVisible" @changed="refresh" />
+        <TraceImportPanel v-if="board?.lossDetailsVisible" title="贵重食材追溯数据导入" :types="['期初结存', '实际使用']" @changed="refresh" />
         <el-button :loading="loading" @click="refresh">刷新流水</el-button>
       </div>
     </div>
@@ -34,9 +34,10 @@
           <small>报损按登记时间筛选，独立于申报单业务日期</small>
         </article>
       </div>
-      <div class="missing">
-        <b>数据尚不完整，暂不显示推算余额</b>
+      <div v-if="board.missingReasons.length || board.draftCount" class="missing">
+        <b>余额计算条件</b>
         <p v-for="reason in board.missingReasons" :key="reason">{{ reason }}</p>
+        <p v-if="board.draftCount">当前有 {{ board.draftCount }} 张未确认送货单，不计入已确认到货。</p>
       </div>
       <section class="records">
         <h2>已确认的贵重食材到货</h2>
@@ -62,7 +63,7 @@
         <h2>员工报损流水</h2>
         <el-empty v-if="!board.losses.length" description="当日暂无报损记录" />
         <article v-for="loss in board.losses" :key="loss.eventId" class="event">
-          <div class="event-heading"><b>{{ loss.itemName }}</b><el-tag v-if="loss.demo" type="info">演示</el-tag><strong>−{{ loss.quantity }} {{ loss.unit }}</strong></div>
+          <div class="event-heading"><b>{{ loss.itemName }}</b><strong>−{{ loss.quantity }} {{ loss.unit }}</strong></div>
           <p>{{ loss.department }} · {{ loss.person }} · {{ formatTime(loss.occurredAt) }}</p>
           <p>原因：{{ loss.reason }}</p>
           <small>报损记录 {{ loss.eventId.replace(/^loss:/, '') }}</small>
@@ -72,7 +73,7 @@
         <h2>员工正常使用流水</h2>
         <el-empty v-if="!board.usageRecords.length" description="当日暂无员工使用登记" />
         <article v-for="usage in board.usageRecords" :key="usage.eventId" class="event">
-          <div class="event-heading"><b>{{ usage.itemName }}</b><el-tag v-if="usage.demo" type="info">演示</el-tag>
+          <div class="event-heading"><b>{{ usage.itemName }}</b>
             <strong>−{{ usage.quantity }} {{ usage.unit }}</strong></div>
           <p>{{ usage.department }} · {{ usage.person }} · {{ formatTime(usage.occurredAt) }}</p>
           <p>用途：{{ usage.reason }}</p>

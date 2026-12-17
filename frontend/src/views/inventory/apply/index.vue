@@ -10,7 +10,7 @@
       </el-form-item>
     </el-form>
     <div class="toolbar">
-      <el-button v-if="!currentUser.userInfo?.roles?.includes('WAREHOUSE')" type="primary" @click="openCreate">发起申领</el-button>
+      <el-button v-if="currentUser.userInfo?.roles?.includes('APPLICANT')" type="primary" @click="openCreate">发起申领</el-button>
     </div>
     <el-table v-loading="loading" :data="rows" stripe>
       <el-table-column prop="applyNo" label="单号" min-width="160" />
@@ -22,14 +22,18 @@
       </el-table-column>
       <el-table-column label="状态" width="110">
         <template #default="{ row }">
-          <el-tag type="success" effect="plain" size="small">{{ row.status === 'DONE' ? '已扣库存' : row.status || '—' }}</el-tag>
+          <el-tag :type="row.approvalStatus === 'APPROVED' ? 'success' : row.approvalStatus === 'REJECTED' ? 'danger' : 'warning'" effect="plain" size="small">
+            {{ row.approvalStatus === 'APPROVED' ? '审批通过' : row.approvalStatus === 'REJECTED' ? '已退回' : '待审批' }}
+          </el-tag>
         </template>
       </el-table-column>
       <el-table-column label="时间" min-width="170">
         <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="90" fixed="right">
+      <el-table-column label="操作" width="210" fixed="right">
         <template #default="{ row }">
+          <el-button v-if="canReview && row.approvalStatus === 'PENDING'" link type="success" @click="review(row, 'APPROVED')">通过</el-button>
+          <el-button v-if="canReview && row.approvalStatus === 'PENDING'" link type="danger" @click="review(row, 'REJECTED')">退回</el-button>
           <el-button link type="primary" @click="openDetail(row)">详情</el-button>
         </template>
       </el-table-column>
@@ -81,7 +85,7 @@
     <el-button class="add-line" @click="lines.push({ itemId: null, applyQty: 1 })">添加一行</el-button>
     <template #footer>
       <el-button @click="createVisible = false">取消</el-button>
-      <el-button type="primary" :loading="saving" @click="submit">提交备案</el-button>
+      <el-button type="primary" :loading="saving" @click="submit">提交审批</el-button>
     </template>
   </el-dialog>
 
@@ -92,6 +96,10 @@
         <div><dt>申领人</dt><dd>{{ detail.applicantName || '—' }}</dd></div>
         <div><dt>时间</dt><dd>{{ formatTime(detail.createTime) }}</dd></div>
         <div><dt>用途</dt><dd>{{ detail.purpose || '—' }}</dd></div>
+        <div><dt>审批状态</dt><dd>{{ statusText(detail.approvalStatus) }}</dd></div>
+        <div><dt>审批人</dt><dd>{{ detail.approvedBy || '—' }}</dd></div>
+        <div><dt>审批时间</dt><dd>{{ detail.approvedAt ? formatTime(detail.approvedAt) : '—' }}</dd></div>
+        <div><dt>审批意见</dt><dd>{{ detail.reviewRemark || '—' }}</dd></div>
       </dl>
       <el-table :data="detail.lines || []" stripe>
         <el-table-column prop="itemName" label="用品" min-width="140" />
@@ -106,10 +114,10 @@
 
 <script setup lang="ts">
 import { useUserStore } from '@/stores/user'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 const currentUser = useUserStore()
-import { onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { createApply, getApply, pageApplies, pageStocks } from '@/api/inventory'
+import { createApply, getApply, pageApplies, pageStocks, reviewApply } from '@/api/inventory'
 import type { ApplyOrder, InvItem } from '@/types/api'
 import { formatQty, formatTime } from '@/utils/format'
 
@@ -129,6 +137,9 @@ const purpose = ref('')
 const lines = ref<DraftLine[]>([])
 const detailVisible = ref(false)
 const detail = ref<ApplyOrder | null>(null)
+const canReview = computed(() => currentUser.userInfo?.roles?.some(role => ['ADMIN', 'WAREHOUSE'].includes(role)) ?? false)
+
+function statusText(status?: string) { return status === 'APPROVED' ? '审批通过' : status === 'REJECTED' ? '已退回' : '待审批' }
 
 function itemLabel(item: InvItem) {
   return `${item.itemName}（库存 ${formatQty(item.quantity)} ${item.unit || ''}）`
@@ -209,12 +220,22 @@ async function submit() {
       purpose: purpose.value.trim() || undefined,
       lines: picked.map((line) => ({ itemId: line.itemId as number, applyQty: line.applyQty })),
     })
-    ElMessage.success('申领已备案')
+    ElMessage.success('申领已提交，等待审批')
     createVisible.value = false
     await load()
   } finally {
     saving.value = false
   }
+}
+
+async function review(row: ApplyOrder, decision: 'APPROVED' | 'REJECTED') {
+  const remark = decision === 'REJECTED'
+    ? (await ElMessageBox.prompt('请填写退回原因', '退回用品申领', { inputType: 'textarea', inputValidator: value => !!value?.trim() || '请填写退回原因' }).catch(() => null))?.value.trim()
+    : (await ElMessageBox.prompt('可填写审批意见', '通过用品申领', { inputType: 'textarea' }).catch(() => null))?.value.trim() ?? ''
+  if (decision === 'REJECTED' && !remark) return
+  await reviewApply(row.id, decision, remark)
+  ElMessage.success(decision === 'APPROVED' ? '已通过并扣减库存' : '已退回，库存未变动')
+  await load()
 }
 
 async function openDetail(row: ApplyOrder) {

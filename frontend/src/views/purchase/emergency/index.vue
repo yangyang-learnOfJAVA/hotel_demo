@@ -2,7 +2,7 @@
   <div v-loading="loading && !data" class="emergency-page">
     <div class="heading">
       <div>
-        <p class="eyebrow">采购请配 · 本地模拟飞书审批</p>
+        <p class="eyebrow">采购请配 · 紧急审批</p>
         <h1>{{ heading }}</h1>
         <p>{{ description }}</p>
       </div>
@@ -21,10 +21,6 @@
       <div class="summary-item">
         <span>{{ role === 'warehouse' ? '已抄送给我' : '正在进行' }}</span>
         <strong>{{ role === 'warehouse' ? (visibleFlows.length) : pendingCount }}<small>条</small></strong>
-      </div>
-      <div class="simulation-note">
-        <b>这是本地模拟流程</b>
-        <span>不会发送飞书消息，也不会创建飞书审批实例。审批节点、意见和抄送均保存在本系统中。</span>
       </div>
     </div>
 

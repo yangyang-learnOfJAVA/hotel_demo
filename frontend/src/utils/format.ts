@@ -23,9 +23,10 @@ export function formatQty(value?: number | string | null) {
   return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format(n)
 }
 
-export function kindLabel(kind?: string) {
+export function kindLabel(kind?: string, customName?: string) {
   if (kind === 'KITCHEN') return '食材厨房'
   if (kind === 'OFFICE') return '办公用品'
+  if (kind === 'CUSTOM') return customName || '自定义分类'
   return kind || '—'
 }
 

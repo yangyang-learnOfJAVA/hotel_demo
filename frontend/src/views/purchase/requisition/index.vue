@@ -12,10 +12,10 @@
         <span class="cutoff-state">{{ cutoffPassed ? '常规收集已截止' : '常规收集进行中' }}</span>
         <b>{{ dateFilter }} · {{ cutoffTime }} 截止（北京时间）</b>
         <small v-if="cutoffPassed">
-          已过该业务日截止时间，新增或重提的食材将进入紧急审批：管理员初审 → 采购复核 → 抄送仓管。当前为本地模拟，不调用真实飞书。
+          已过该业务日截止时间，新增或重提的食材将进入紧急审批：管理员初审 → 采购复核 → 抄送仓管。
         </small>
         <small v-else>
-          到达截止时间后，新增或重提的食材自动进入紧急审批（本地模拟），不再走普通批量审核。
+          到达截止时间后，新增或重提的食材自动进入紧急审批，不再走普通批量审核。
         </small>
       </div>
       <el-button v-if="isAdmin" @click="openCutoff">设置截止时间</el-button>
@@ -126,7 +126,7 @@
         <section v-if="cutoffPassed" class="emergency-panel">
           <div>
             <b>{{ editingId ? '本次重提将进入紧急审批' : '本次申报将进入紧急审批' }}</b>
-            <p>已过 {{ cutoffTime }} 常规收集截止时间。提交后依次经过管理员初审、采购复核，终审通过后抄送仓管；这是本地模拟流程，不会发送真实飞书消息。</p>
+            <p>已过 {{ cutoffTime }} 常规收集截止时间。提交后依次经过管理员初审、采购复核，终审通过后抄送仓管。</p>
           </div>
           <label>
             紧急原因（必填）
@@ -304,7 +304,7 @@
         <el-button @click="resetFilters">重置筛选</el-button>
         <span>{{ dailyViewEntries.length }} 项</span>
       </div>
-      <div class="banner">酒店餐饮原材料请配单 · {{ dateFilter }} · 结存为模拟值</div>
+      <div class="banner">酒店餐饮原材料请配单 · {{ dateFilter }}</div>
       <section v-if="adjustedItems.length" class="panel pad">
         <b>已审核减量与采购净量</b>
         <p v-for="item in adjustedItems" :key="item.key">{{ item.department }} · {{ item.name }} · 减少 {{ item.reduction }} {{ item.unit }} · 净申购 {{ item.net }} {{ item.unit }}</p>
@@ -367,24 +367,33 @@
     <template v-else-if="view === 'losses'">
       <div class="heading">
         <div>
-          <p class="eyebrow">{{ dateFilter }} · 每条记录保留部门和申报人</p>
+          <p class="eyebrow">{{ lossDateFilter }} · 按食材汇总登记记录</p>
           <h1>贵重食材登记</h1>
           <p>{{ isEmployee ? '登记本部门的正常使用和报损，管理端可查看记录' : '查看各部门正常使用与报损登记' }}</p>
         </div>
         <el-button v-if="isEmployee" type="primary" @click="lossDialog = true">登记使用或报损</el-button>
       </div>
+      <div class="loss-filters">
+        <el-date-picker v-model="lossDateFilter" type="date" value-format="YYYY-MM-DD" :clearable="false" />
+        <el-select v-if="!isEmployee" v-model="lossDepartmentFilter" clearable placeholder="全部部门">
+          <el-option v-for="item in departments" :key="item" :label="item" :value="item" />
+        </el-select>
+        <el-select v-model="lossTypeFilter" clearable placeholder="全部类型">
+          <el-option label="正常使用" value="USAGE" />
+          <el-option label="报损" value="LOSS" />
+        </el-select>
+        <el-input v-model="lossSearch" clearable placeholder="搜索食材、经办人或原因" />
+      </div>
       <section class="panel">
-        <article v-for="loss in visibleLosses" :key="loss.id" class="loss">
-          <div>
-            <b>{{ loss.itemName }} · {{ loss.department }}</b>
-            <el-tag size="small" :type="loss.recordType === 'USAGE' ? 'success' : 'warning'">{{ loss.recordType === 'USAGE' ? '正常使用' : '报损' }}</el-tag>
-            <el-tag v-if="loss.demo" size="small" type="info">演示</el-tag>
-            <p>{{ loss.person }} · {{ formatTime(loss.createdAt) }}</p>
-            <small>{{ loss.reason }}</small>
-          </div>
-          <strong>−{{ loss.quantity }} {{ loss.unit }}</strong>
-        </article>
-        <el-empty v-if="!visibleLosses.length" description="暂无贵重食材登记记录" />
+        <el-table :data="groupedLosses" border stripe empty-text="当前筛选下暂无贵重食材登记记录">
+          <el-table-column prop="itemName" label="食材品名" min-width="150" />
+          <el-table-column prop="departments" label="部门" min-width="130" />
+          <el-table-column label="正常使用" min-width="130"><template #default="{ row }">{{ row.usage || '—' }}</template></el-table-column>
+          <el-table-column label="报损" min-width="130"><template #default="{ row }">{{ row.loss || '—' }}</template></el-table-column>
+          <el-table-column prop="recordCount" label="记录数" width="90" />
+          <el-table-column label="最近登记" min-width="150"><template #default="{ row }">{{ formatTime(row.latest.createdAt) }}</template></el-table-column>
+          <el-table-column label="经办人 / 用途或原因" min-width="220"><template #default="{ row }">{{ row.latest.person }} · {{ row.latest.reason }}</template></el-table-column>
+        </el-table>
       </section>
     </template>
     <template v-else-if="view === 'trace'">
@@ -409,13 +418,8 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item label="品名">
-          <el-select v-model="registrationName" filterable placeholder="请选择食材品名" @change="chooseRegistrationName">
-            <el-option v-for="name in preciousNames.keys()" :key="name" :label="name" :value="name" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="registrationVariants.some(item => item.spec)" label="规格">
-          <el-select v-model="lossForm.itemName" placeholder="请选择规格">
-            <el-option v-for="item in registrationVariants" :key="item.exact" :label="item.spec || '通用'" :value="item.exact" />
+          <el-select v-model="lossForm.itemName" filterable placeholder="请选择食材品名" @change="chooseRegistrationName">
+            <el-option v-for="item in preciousOptions" :key="item.value" :label="item.name" :value="item.value" />
           </el-select>
         </el-form-item>
         <div class="grid">
@@ -502,24 +506,16 @@ const returnTarget = ref<KitchenRequisition | null>(null)
 const returnReason = ref('')
 const lossDialog = ref(false)
 const lossForm = reactive({ recordType: 'USAGE' as 'USAGE' | 'LOSS', itemName: '', quantity: '', unit: 'kg', reason: '' })
-const registrationName = ref('')
-const preciousNames = computed(() => {
-  const names = new Map<string, { exact: string; spec: string }[]>()
-  for (const exact of data.value?.preciousItems ?? []) {
-    const match = exact.match(/^(\d+(?:\.\d+)?\s*头)\s*(鲍鱼)$/)
-    const name = match?.[2] ?? exact
-    const items = names.get(name) ?? []
-    items.push({ exact, spec: match?.[1] ?? '' })
-    names.set(name, items)
-  }
-  return names
-})
-const registrationVariants = computed(() => preciousNames.value.get(registrationName.value) ?? [])
-function chooseRegistrationName() {
-  const variants = registrationVariants.value
-  lossForm.itemName = variants.length === 1 ? variants[0].exact : ''
-  lossForm.unit = registrationName.value === '鲍鱼' ? '个' : '公斤'
-}
+const preciousOptions = computed(() => (data.value?.preciousItems ?? []).map(value => ({
+  value,
+  name: value.replace(/^\d+(?:\.\d+)?\s*头\s*(鲍鱼)$/, '$1'),
+})))
+const preciousNames = computed(() => new Set(preciousOptions.value.map(item => item.name)))
+const lossDateFilter = ref(localDate())
+const lossDepartmentFilter = ref('')
+const lossTypeFilter = ref('')
+const lossSearch = ref('')
+function chooseRegistrationName() { lossForm.unit = lossForm.itemName.includes('鲍鱼') ? '个' : '公斤' }
 const emergencyReason = ref('')
 const cutoffDialog = ref(false)
 const cutoffDraft = ref('')
@@ -638,7 +634,35 @@ watch(() => [view.value, route.query.date, route.query.status], () => {
   if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) dateFilter.value = date
   if (route.query.status === 'emergency_pending') void nextTick(() => { statusFilter.value = 'emergency_pending' })
 }, { immediate: false })
-const visibleLosses = computed(() => (data.value?.losses ?? []).filter((loss) => !isEmployee.value || loss.department === department.value))
+const visibleLosses = computed(() => (data.value?.losses ?? []).filter((loss) =>
+  loss.createdAt.slice(0, 10) === lossDateFilter.value &&
+  (!isEmployee.value || loss.department === department.value) &&
+  (!lossDepartmentFilter.value || loss.department === lossDepartmentFilter.value) &&
+  (!lossTypeFilter.value || loss.recordType === lossTypeFilter.value) &&
+  [loss.itemName, loss.person, loss.reason, loss.department].some(value => value.toLowerCase().includes(lossSearch.value.trim().toLowerCase()))
+))
+const groupedLosses = computed(() => {
+  const groups = new Map<string, { itemName: string; departments: string; usage: string; loss: string; recordCount: number; latest: (typeof visibleLosses.value)[number] }>()
+  const sums = new Map<string, Map<string, number>>()
+  for (const row of [...visibleLosses.value].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    const group = groups.get(row.itemName) ?? { itemName: row.itemName, departments: '', usage: '', loss: '', recordCount: 0, latest: row }
+    group.recordCount++
+    const departments = new Set(group.departments ? group.departments.split('、') : [])
+    departments.add(row.department)
+    group.departments = [...departments].join('、')
+    const totals = sums.get(row.itemName) ?? new Map<string, number>()
+    const key = `${row.recordType}\u0000${row.unit}`
+    totals.set(key, (totals.get(key) ?? 0) + Number(row.quantity))
+    sums.set(row.itemName, totals)
+    groups.set(row.itemName, group)
+  }
+  for (const [name, group] of groups) {
+    const totals = [...(sums.get(name) ?? new Map()).entries()]
+    group.usage = totals.filter(([key]) => key.startsWith('USAGE\u0000')).map(([key, value]) => `${quantity(value)} ${key.split('\u0000')[1]}`).join(' / ')
+    group.loss = totals.filter(([key]) => key.startsWith('LOSS\u0000')).map(([key, value]) => `${quantity(value)} ${key.split('\u0000')[1]}`).join(' / ')
+  }
+  return [...groups.values()]
+})
 const overviewText = computed(() => isAdmin.value ? '全店申报集中展示，批量通过当前筛选内的正常项目，异常项目单独退回' : isBuyer.value ? '查看已审核项目，按日期导出各部门采购申报' : '填写本部门申报，跟进审核结果，也可以登记贵重食材使用和报损')
 const lastUpdatedText = computed(() => data.value ? `数据更新于 ${formatTime(data.value.updatedAt)}` : '正在连接')
 const canSubmitLoss = computed(() => !!lossForm.itemName && Number(lossForm.quantity) > 0 && !!lossForm.unit.trim() && !!lossForm.reason.trim())
@@ -931,7 +955,6 @@ async function submitLoss() {
       reason: lossForm.reason.trim(),
     })
     lossDialog.value = false
-    registrationName.value = ''
     Object.assign(lossForm, { recordType: 'USAGE', itemName: '', quantity: '', unit: 'kg', reason: '' })
     ElMessage.success('贵重食材已登记')
     router.push({ name: 'purchase-requisition-losses' })
@@ -1056,6 +1079,8 @@ onBeforeUnmount(() => {
   background: #fff; border: 1px solid #dde4eb; border-radius: 12px;
 }
 .summary button { min-height: 124px; padding: 16px; text-align: left; cursor: pointer; }
+.loss-filters { display: flex; flex-wrap: wrap; gap: 12px; }
+.loss-filters > * { width: 220px; }
 .summary button span, .summary button strong, .summary button i { display: block; }
 .summary button span { color: #516579; }
 .summary strong { margin-top: 8px; color: #243e58; font-size: 28px; }

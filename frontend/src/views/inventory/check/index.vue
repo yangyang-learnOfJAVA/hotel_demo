@@ -1,5 +1,8 @@
 <template>
   <el-card class="panel" shadow="never">
+    <el-alert title="这个功能用于核对贵重用品的账面库存与现场实盘数量" type="info" :closable="false" show-icon class="purpose">
+      新建盘点时填写实际数，系统保存“实盘 − 账面”的盘盈/盘亏差额供核查；只记录差异，不会自动增减库存。普通用品无需在这里盘点。
+    </el-alert>
     <el-form class="filter" :inline="true" @submit.prevent="search">
       <el-form-item label="盘点日期">
         <el-date-picker
@@ -26,7 +29,7 @@
       </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
-          <el-tag type="success" effect="plain" size="small">{{ row.status === 'DONE' ? '已录入' : row.status || '—' }}</el-tag>
+          <el-tag :type="row.remark?.includes('功能示例') ? 'info' : 'success'" effect="plain" size="small">{{ row.remark?.includes('功能示例') ? '功能示例' : row.status === 'DONE' ? '已录入' : row.status || '—' }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column prop="remark" label="备注" min-width="180" show-overflow-tooltip>
@@ -56,7 +59,7 @@
   </el-card>
 
   <el-dialog v-model="createVisible" title="新建盘点" width="860px" destroy-on-close>
-    <p class="note">只列出贵重品，实盘数量留空的行不会提交，账面以提交时库存为准</p>
+    <p class="note">只列出贵重品。实盘数量留空的行不会提交，账面以提交时库存为准；保存只记录差额，不修改库存。</p>
     <el-form :inline="true">
       <el-form-item label="盘点日期">
         <el-date-picker v-model="form.checkDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
@@ -279,6 +282,7 @@ onMounted(load)
   color: #516579;
   font-size: 13px;
 }
+.purpose { margin-bottom: 16px; }
 .flat {
   color: #667b90;
 }

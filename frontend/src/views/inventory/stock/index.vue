@@ -6,10 +6,14 @@
           <el-radio-button value="">全部</el-radio-button>
           <el-radio-button value="KITCHEN">食材厨房</el-radio-button>
           <el-radio-button value="OFFICE">办公用品</el-radio-button>
+          <el-radio-button value="CUSTOM">自定义分类</el-radio-button>
         </el-radio-group>
       </el-form-item>
       <el-form-item label="名称">
         <el-input v-model="query.itemName" clearable placeholder="用品名称" style="width: 180px" />
+      </el-form-item>
+      <el-form-item v-if="query.kind === 'CUSTOM'" label="分类名称">
+        <el-input v-model="query.kindName" clearable placeholder="输入自定义分类名" style="width: 180px" />
       </el-form-item>
       <el-form-item label="贵重">
         <el-select v-model="query.precious" clearable placeholder="全部" style="width: 110px">
@@ -36,8 +40,8 @@
 
     <el-table v-loading="loading" :data="rows" stripe :row-class-name="rowClass">
       <el-table-column prop="itemName" label="用品" min-width="140" show-overflow-tooltip />
-      <el-table-column label="种类" width="110">
-        <template #default="{ row }">{{ kindLabel(row.kind) }}</template>
+      <el-table-column label="分类" width="130">
+        <template #default="{ row }">{{ kindLabel(row.kind, row.kindName) }}</template>
       </el-table-column>
       <el-table-column prop="spec" label="规格" min-width="120" show-overflow-tooltip>
         <template #default="{ row }">{{ row.spec || '—' }}</template>
@@ -100,7 +104,11 @@
         <el-select v-model="form.kind" placeholder="请选择" style="width: 100%">
           <el-option label="食材厨房" value="KITCHEN" />
           <el-option label="办公用品" value="OFFICE" />
+          <el-option label="自定义分类" value="CUSTOM" />
         </el-select>
+      </el-form-item>
+      <el-form-item v-if="form.kind === 'CUSTOM'" label="分类名称" prop="kindName">
+        <el-input v-model="form.kindName" maxlength="32" placeholder="例如 清洁用品、客房用品" />
       </el-form-item>
       <el-form-item label="规格">
         <el-input v-model="form.spec" maxlength="128" />
@@ -218,6 +226,7 @@ const query = reactive({
   pageSize: 10,
   itemName: '',
   kind: '',
+  kindName: '',
   precious: '' as '' | '0' | '1',
   lowStock: false,
 })
@@ -225,6 +234,7 @@ const query = reactive({
 const form = reactive({
   itemName: '',
   kind: 'KITCHEN',
+  kindName: '',
   spec: '',
   unit: '',
   quantity: 0,
@@ -238,6 +248,7 @@ const form = reactive({
 const rules: FormRules = {
   itemName: [{ required: true, message: '请输入名称', trigger: 'blur' }],
   kind: [{ required: true, message: '请选择种类', trigger: 'change' }],
+  kindName: [{ validator: (_rule, value, done) => form.kind !== 'CUSTOM' || !!value?.trim() ? done() : done(new Error('请输入分类名称')), trigger: 'blur' }],
 }
 
 const inbound = reactive({ id: 0, itemName: '', qty: 1, remark: '' })
@@ -264,6 +275,7 @@ async function load() {
       pageSize: query.pageSize,
       itemName: query.itemName.trim() || undefined,
       kind: query.kind || undefined,
+      kindName: query.kind === 'CUSTOM' ? query.kindName.trim() || undefined : undefined,
       preciousFlag: query.precious === '' ? undefined : Number(query.precious),
       lowStock: query.lowStock || undefined,
     })
@@ -282,6 +294,7 @@ function search() {
 function reset() {
   query.itemName = ''
   query.kind = ''
+  query.kindName = ''
   query.precious = ''
   query.lowStock = false
   search()
@@ -301,6 +314,7 @@ function onSize(size: number) {
 function fillForm(row?: InvItem) {
   form.itemName = row?.itemName || ''
   form.kind = row?.kind || 'KITCHEN'
+  form.kindName = row?.kindName || ''
   form.spec = row?.spec || ''
   form.unit = row?.unit || ''
   form.quantity = Number(row?.quantity ?? 0)
@@ -327,6 +341,7 @@ function payload(): StockSave {
   const body: StockSave = {
     itemName: form.itemName.trim(),
     kind: form.kind,
+    kindName: form.kind === 'CUSTOM' ? form.kindName.trim() : undefined,
     spec: form.spec.trim(),
     unit: form.unit.trim(),
     safetyQty: form.safetyQty ?? 0,

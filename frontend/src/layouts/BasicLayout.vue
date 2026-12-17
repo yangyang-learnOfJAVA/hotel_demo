@@ -13,7 +13,7 @@
         @select="menuOpen = false"
         router
         :default-active="route.path"
-        :default-openeds="['purchase', 'inventory', 'master', 'system']"
+        :default-openeds="['purchase', 'inventory', 'system']"
         background-color="#1d2b3a"
         text-color="#c5d0da"
         active-text-color="#f7f1e6"

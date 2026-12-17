@@ -87,6 +87,10 @@ export function createApply(body: ApplyCreate) {
   return request.post<ApiResult<ApplyOrder>>('/inventory/applies', body).then(take)
 }
 
+export function reviewApply(id: number, decision: 'APPROVED' | 'REJECTED', remark?: string) {
+  return request.patch<ApiResult<ApplyOrder>>(`/inventory/applies/${id}/approval`, { decision, remark }).then(take)
+}
+
 export function pageAlerts(params: AlertQuery) {
   return request.get<ApiResult<PageResult<AlertLog>>>('/inventory/alerts', { params }).then(take)
 }

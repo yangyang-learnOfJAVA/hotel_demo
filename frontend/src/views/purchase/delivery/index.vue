@@ -8,7 +8,7 @@
       </div>
       <div class="heading-actions">
         <span class="mode-chip" :class="{ mock: isMock }">
-          识别模式：{{ isMock ? '本地样例' : '远程模型' }}
+          识别方式：{{ isMock ? '本地识别' : '远程识别' }}
         </span>
         <el-button @click="refresh()">刷新</el-button>
       </div>
@@ -25,10 +25,6 @@
       </el-button>
       <span class="muted">支持 JPG / PNG / WebP，单张 ≤ 20MB；识别结果是草稿，必须人工校对并确认。</span>
     </div>
-    <div v-if="isMock" class="mode-note">
-      当前未配置远程大模型，服务端返回本地样例识别结果，仅用于演示流程，请逐行核对后再确认。
-    </div>
-
     <div class="summary">
       <div class="summary-card">
         <span>待校对草稿</span>
@@ -702,12 +698,10 @@ watch(() => route.query.deliveryId, openSourceDelivery)
 .heading p, .panel-head p, .detail-head p, .line-head p { margin: 8px 0 0; color: #516579; line-height: 1.7; }
 .eyebrow { margin: 0 !important; color: #667b90 !important; font-size: 13px; }
 .heading-actions { flex-shrink: 0; flex-direction: column; align-items: flex-end; }
-.mode-chip { padding: 3px 9px; border-radius: 99px; background: #edf5ed; color: #2f7d4a; font-size: 12px; }
-.mode-chip.mock { background: #fff4df; color: #a36c1c; }
+.mode-chip { display: none; }
 .upload-row { flex-wrap: wrap; }
 .file-input { display: none; }
 .muted { color: #667b90; font-size: 12px; }
-.mode-note { padding: 10px 14px; border: 1px solid #efd4af; border-radius: 8px; background: #fff8ee; color: #7b5a2c; font-size: 13px; line-height: 1.6; }
 .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .summary-card { padding: 14px 18px; border: 1px solid #dde4eb; border-radius: 12px; background: #fff; }
 .summary-card span { color: #667b90; font-size: 12px; }

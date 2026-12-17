@@ -1,12 +1,12 @@
 <template>
-  <el-button type="primary" @click="openPanel">导入期初/使用</el-button>
-  <el-dialog v-model="open" title="导入期初结存与实际使用" width="min(1100px, 96vw)" :before-close="beforeClose"
+  <el-button type="primary" @click="openPanel">{{ buttonLabel }}</el-button>
+  <el-dialog v-model="open" :title="title" width="min(1100px, 96vw)" :before-close="beforeClose"
     :close-on-click-modal="!busy" :close-on-press-escape="!busy">
     <div class="import-guide">
-      <p>下载模板，在第一张工作表填写真实数据，上传校验后确认导入。支持 .xlsx，每次最多 500 条、2 MB。</p>
+      <p>下载模板，在第一张工作表填写数据，上传校验后确认导入。支持 .xlsx，每次最多 500 条、2 MB。</p>
       <p>记录类型填“期初”或“使用”；业务时间填北京时间 <b>yyyy-MM-dd HH:mm:ss</b>（Excel 请设为文本）。期初时间为当天 00:00:00，数量可为 0；实际使用量须大于 0。</p>
       <p>品名须与贵重食材目录一致。部门填写出品岗位名称，仅期初可填“全店”。经办人、来源单号和来源行号必填，同一来源行不重复导入。</p>
-      <p>导入补充追溯台账；完整期间及单位尚未核实时，仍不计算余额。</p>
+      <p>本次导入只会向追溯台账新增记录，不修改送货单、厨房申报或库存。新增记录会参与页面查询；如导入有误，可在下方撤销对应批次并保留审计记录。</p>
     </div>
     <div class="controls">
       <el-button :loading="downloading" @click="download">下载空白 Excel 模板</el-button>
@@ -32,6 +32,9 @@
         <el-table-column label="校验" min-width="240"><template #default="{ row }"><span :class="{ error: row.errors.length }">{{ row.errors.join('；') || '通过' }}</span></template></el-table-column>
       </el-table>
       <el-checkbox v-if="hasUsage" v-model="excludesLosses" :disabled="busy">确认使用数量不包含另行登记的报损</el-checkbox>
+      <el-alert v-if="preview.validCount" title="确认后数据影响" type="warning" :closable="false" show-icon>
+        将新增 {{ openingCount }} 条期初结存、{{ usageCount }} 条实际使用，写入追溯台账并参与查询；不会覆盖或修改既有业务记录。管理员可按批次撤销。
+      </el-alert>
       <div class="controls">
         <el-button type="primary" :disabled="preview.errorCount > 0 || (hasUsage && !excludesLosses) || busy" :loading="saving" @click="confirm">
           确认导入 {{ preview.validCount }} 条
@@ -63,6 +66,11 @@ import { downloadTraceImportTemplate, previewTraceImport, confirmTraceImport, fe
 import { formatTime } from '@/utils/format'
 
 const emit = defineEmits<{ changed: [] }>()
+const props = withDefaults(defineProps<{ title?: string; types?: string[] }>(), {
+  title: '追溯数据导入',
+  types: () => ['期初结存', '实际使用'],
+})
+const buttonLabel = computed(() => `导入${props.types.join(' / ')}`)
 const open = ref(false)
 const input = ref<HTMLInputElement | null>(null)
 const file = ref<File | null>(null)
@@ -72,6 +80,8 @@ const checking = ref(false), saving = ref(false), voiding = ref(false), download
 const excludesLosses = ref(false), uncertain = ref(false)
 const busy = computed(() => checking.value || saving.value || voiding.value)
 const hasUsage = computed(() => preview.value?.rows.some(row => row.type === 'USAGE') ?? false)
+const openingCount = computed(() => preview.value?.rows.filter(row => row.type === 'OPENING' && !row.errors.length).length ?? 0)
+const usageCount = computed(() => preview.value?.rows.filter(row => row.type === 'USAGE' && !row.errors.length).length ?? 0)
 function beforeClose(done: () => void) { if (!busy.value) done() }
 function openPanel() { open.value = true; void loadBatches() }
 function chooseFile(event: Event) {

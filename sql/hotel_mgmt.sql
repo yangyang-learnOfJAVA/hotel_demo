@@ -474,7 +474,8 @@ CREATE TABLE inv_item (
   id              BIGINT        NOT NULL AUTO_INCREMENT,
   md_item_id      BIGINT                 DEFAULT NULL COMMENT '关联主数据，可空',
   item_name       VARCHAR(128)  NOT NULL,
-  kind            VARCHAR(16)   NOT NULL DEFAULT 'KITCHEN' COMMENT 'KITCHEN/OFFICE',
+  kind            VARCHAR(32)   NOT NULL DEFAULT 'KITCHEN' COMMENT 'KITCHEN/OFFICE/CUSTOM',
+  kind_name       VARCHAR(32)            DEFAULT NULL COMMENT '自定义用品分类名称',
   spec            VARCHAR(128)           DEFAULT NULL,
   unit            VARCHAR(16)   NOT NULL DEFAULT '个',
   quantity        DECIMAL(18,3) NOT NULL DEFAULT 0 COMMENT '当前账面库存',
@@ -516,14 +517,18 @@ CREATE TABLE inv_stock_txn (
   KEY idx_inv_txn_time (create_time)
 ) ENGINE=InnoDB COMMENT='库存流水';
 
--- 申领单（备案，无审批）
+-- 申领单（本地审批；通过后扣库存）
 CREATE TABLE inv_apply (
   id              BIGINT       NOT NULL AUTO_INCREMENT,
   apply_no        VARCHAR(32)  NOT NULL COMMENT '申领单号',
   applicant_id    BIGINT       NOT NULL COMMENT '申请人用户 ID',
   applicant_name  VARCHAR(64)  NOT NULL,
   purpose         VARCHAR(255)          DEFAULT NULL COMMENT '用途',
-  status          VARCHAR(16)  NOT NULL DEFAULT 'DONE' COMMENT 'DONE已生效 REJECTED库存不足未成立',
+  status          VARCHAR(16)  NOT NULL DEFAULT 'APPROVED' COMMENT 'PENDING待审批 APPROVED已通过 REJECTED已退回 DONE历史已完成',
+  approval_status VARCHAR(16) NOT NULL DEFAULT 'APPROVED' COMMENT '申领本地审批状态',
+  approved_by     VARCHAR(64)          DEFAULT NULL,
+  approved_at     DATETIME             DEFAULT NULL,
+  review_remark   VARCHAR(255)         DEFAULT NULL,
   remark          VARCHAR(255)          DEFAULT NULL,
   create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

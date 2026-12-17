@@ -27,6 +27,10 @@ public class InvApply extends BaseEntity {
     private String purpose;
     /** DONE 已扣库存 */
     private String status;
+    private String approvalStatus;
+    private String approvedBy;
+    private java.time.LocalDateTime approvedAt;
+    private String reviewRemark;
     private String remark;
 
     /** 明细，查询时组装，不是表字段。 */

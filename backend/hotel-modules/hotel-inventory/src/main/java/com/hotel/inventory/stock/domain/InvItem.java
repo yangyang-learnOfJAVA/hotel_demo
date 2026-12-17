@@ -22,8 +22,9 @@ public class InvItem extends BaseEntity {
     private Long id;
     private Long mdItemId;
     private String itemName;
-    /** KITCHEN / OFFICE */
+    /** KITCHEN / OFFICE / CUSTOM */
     private String kind;
+    private String kindName;
     private String spec;
     private String unit;
     private BigDecimal quantity;

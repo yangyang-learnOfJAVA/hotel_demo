@@ -13,6 +13,7 @@ public class StockQuery extends PageQuery {
 
     private String itemName;
     private String kind;
+    private String kindName;
     private Integer preciousFlag;
     private Boolean lowStock;
 }

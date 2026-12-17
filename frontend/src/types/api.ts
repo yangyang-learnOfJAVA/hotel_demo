@@ -76,14 +76,15 @@ export interface StationInfo {
   remark?: string
 }
 
-/** KITCHEN 食材厨房，OFFICE 办公用品 */
-export type ItemKind = 'KITCHEN' | 'OFFICE' | string
+/** KITCHEN / OFFICE built-ins; CUSTOM stores the user supplied name in kindName. */
+export type ItemKind = 'KITCHEN' | 'OFFICE' | 'CUSTOM' | string
 
 export interface InvItem {
   id: number
   mdItemId?: number | null
   itemName: string
   kind: ItemKind
+  kindName?: string
   spec?: string
   unit?: string
   quantity: number
@@ -101,6 +102,7 @@ export interface InvItem {
 export interface StockQuery extends PageQuery {
   itemName?: string
   kind?: string
+  kindName?: string
   preciousFlag?: number
   lowStock?: boolean
 }
@@ -109,6 +111,7 @@ export interface StockSave {
   mdItemId?: number | null
   itemName: string
   kind: string
+  kindName?: string
   spec?: string
   unit?: string
   quantity?: number
@@ -155,6 +158,10 @@ export interface ApplyOrder {
   purpose?: string
   /** DONE 已扣库存 */
   status?: string
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED'
+  approvedBy?: string
+  approvedAt?: string
+  reviewRemark?: string
   remark?: string
   createTime?: string
   lines?: ApplyLine[]

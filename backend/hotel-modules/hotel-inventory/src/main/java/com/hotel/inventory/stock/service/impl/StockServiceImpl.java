@@ -57,6 +57,7 @@ public class StockServiceImpl implements StockService {
         Page<InvItem> page = itemMapper.selectPage(Pages.of(q), Wrappers.<InvItem>lambdaQuery()
                 .like(name != null, InvItem::getItemName, name)
                 .eq(kind != null, InvItem::getKind, kind)
+                .eq(StringUtils.hasText(q.getKindName()), InvItem::getKindName, q.getKindName().trim())
                 .eq(q.getPreciousFlag() != null, InvItem::getPreciousFlag, q.getPreciousFlag())
                 .apply(Boolean.TRUE.equals(q.getLowStock()), "quantity < safety_qty")
                 .orderByDesc(InvItem::getId));
@@ -90,6 +91,7 @@ public class StockServiceImpl implements StockService {
                 .set(InvItem::getMdItemId, existing.getMdItemId())
                 .set(InvItem::getItemName, existing.getItemName())
                 .set(InvItem::getKind, existing.getKind())
+                .set(InvItem::getKindName, existing.getKindName())
                 .set(InvItem::getSpec, existing.getSpec())
                 .set(InvItem::getUnit, existing.getUnit())
                 .set(InvItem::getSafetyQty, existing.getSafetyQty())
@@ -184,6 +186,7 @@ public class StockServiceImpl implements StockService {
         item.setMdItemId(request.getMdItemId());
         item.setItemName(requireText(request.getItemName(), 128, "用品名称"));
         item.setKind(normalizeKind(request.getKind()));
+        item.setKindName(kindName(request.getKind(), request.getKindName()));
         item.setSpec(text(request.getSpec(), 128, "规格"));
         if (StringUtils.hasText(request.getUnit())) {
             item.setUnit(requireText(request.getUnit(), 16, "单位"));
@@ -205,6 +208,7 @@ public class StockServiceImpl implements StockService {
         InvItem item = new InvItem();
         item.setItemName(requireText(row.getItemName(), 128, rowLabel(rowNo, "用品名称")));
         item.setKind(kindOf(row.getKind(), rowNo));
+        item.setKindName(kindName(row.getKind(), row.getKindName()));
         item.setSpec(text(row.getSpec(), 128, rowLabel(rowNo, "规格")));
         item.setUnit(importUnit(row.getUnit(), rowNo));
         item.setQuantity(qtyCell(row.getQuantity(), rowNo, "库存数量"));
@@ -230,6 +234,15 @@ public class StockServiceImpl implements StockService {
         } catch (BizException ex) {
             throw new BizException(HttpStatus.BAD_REQUEST, ex.getMessage());
         }
+    }
+
+    private String kindName(String kind, String requestedName) {
+        String normalized = normalizeKind(kind);
+        if ("CUSTOM".equals(normalized)) {
+            String name = requireText(requestedName, 32, "自定义分类名称");
+            return name;
+        }
+        return "KITCHEN".equals(normalized) ? "食材厨房" : "办公用品";
     }
 
     private BigDecimal qtyCell(String raw, int rowNo, String label) {

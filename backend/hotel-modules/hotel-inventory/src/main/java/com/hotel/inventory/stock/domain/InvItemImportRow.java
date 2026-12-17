@@ -13,6 +13,8 @@ public class InvItemImportRow {
     private String itemName;
     @ExcelProperty("种类")
     private String kind;
+    @ExcelProperty("分类名称")
+    private String kindName;
     @ExcelProperty("规格")
     private String spec;
     @ExcelProperty("单位")

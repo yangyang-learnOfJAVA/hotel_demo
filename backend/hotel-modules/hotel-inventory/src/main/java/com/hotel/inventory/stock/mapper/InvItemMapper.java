@@ -11,7 +11,7 @@ import org.apache.ibatis.annotations.Update;
  */
 public interface InvItemMapper extends BaseMapper<InvItem> {
 
-    @Select("SELECT id, md_item_id, item_name, kind, spec, unit, quantity, safety_qty, precious_flag, "
+    @Select("SELECT id, md_item_id, item_name, kind, kind_name, spec, unit, quantity, safety_qty, precious_flag, "
             + "alert_mobile, last_alert_time, status, remark, create_time, update_time, create_by, update_by, deleted "
             + "FROM inv_item WHERE id = #{id} AND deleted = 0 FOR UPDATE")
     InvItem selectForUpdate(@Param("id") Long id);

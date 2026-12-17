@@ -9,6 +9,7 @@ import com.hotel.common.exception.BizException;
 import com.hotel.common.utils.SecurityUtils;
 import com.hotel.inventory.apply.domain.ApplyCreateRequest;
 import com.hotel.inventory.apply.domain.ApplyQuery;
+import com.hotel.inventory.apply.domain.ApplyReviewDecision;
 import com.hotel.inventory.apply.domain.InvApply;
 import com.hotel.inventory.apply.domain.InvApplyLine;
 import com.hotel.inventory.apply.mapper.InvApplyLineMapper;
@@ -34,9 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-/**
- * 申领备案即扣库存。先锁行再校验，任一用品不够则整单失败。
- */
+/** Local mock approval: applications reserve no stock; approval locks and deducts as one transaction. */
 @Service
 @RequiredArgsConstructor
 public class ApplyServiceImpl implements ApplyService {
@@ -50,7 +49,70 @@ public class ApplyServiceImpl implements ApplyService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public InvApply review(Long id, ApplyReviewDecision decision) {
+        requireReviewer();
+        InvApply apply = applyMapper.selectForUpdate(id);
+        if (apply == null) throw new BizException(HttpStatus.NOT_FOUND, "申领单不存在");
+        if (!"PENDING".equals(apply.getApprovalStatus())) throw new BizException(HttpStatus.BAD_REQUEST, "该申领单已处理");
+        String remark = text(decision == null ? null : decision.remark(), 255, "审批意见");
+        String action = decision == null ? "" : trimToNull(decision.decision());
+        String reviewer = applicantName(SecurityUtils.getLoginUser());
+        if ("REJECTED".equals(action)) {
+            if (!StringUtils.hasText(remark)) throw new BizException(HttpStatus.BAD_REQUEST, "退回必须填写原因");
+            apply.setApprovalStatus("REJECTED");
+            apply.setStatus("REJECTED");
+            apply.setApprovedBy(reviewer);
+            apply.setApprovedAt(LocalDateTime.now());
+            apply.setReviewRemark(remark);
+            applyMapper.updateById(apply);
+            return detail(id);
+        }
+        if (!"APPROVED".equals(action)) throw new BizException(HttpStatus.BAD_REQUEST, "请选择通过或退回");
+        var applyLines = lineMapper.selectList(Wrappers.<InvApplyLine>lambdaQuery().eq(InvApplyLine::getApplyId, id));
+        if (applyLines.isEmpty()) throw new BizException(HttpStatus.BAD_REQUEST, "申领明细为空");
+        List<Long> itemIds = applyLines.stream().map(InvApplyLine::getItemId).distinct().sorted().toList();
+        Map<Long, InvItem> locked = new LinkedHashMap<>();
+        for (Long itemId : itemIds) {
+            InvItem item = itemMapper.selectForUpdate(itemId);
+            if (item == null || Integer.valueOf(0).equals(item.getStatus())) throw new BizException(HttpStatus.BAD_REQUEST, "申领用品不存在或已停用");
+            locked.put(itemId, item);
+        }
+        Map<Long, BigDecimal> need = new LinkedHashMap<>();
+        for (InvApplyLine line : applyLines) need.merge(line.getItemId(), Qtys.positive(line.getApplyQty(), "申领数量"), BigDecimal::add);
+        for (var entry : need.entrySet()) {
+            InvItem item = locked.get(entry.getKey());
+            BigDecimal have = scale(item.getQuantity());
+            if (have.compareTo(entry.getValue()) < 0) throw new BizException(HttpStatus.BAD_REQUEST,
+                    "审批失败，库存不足：" + item.getItemName() + " 现有" + plain(have) + " 需要" + plain(entry.getValue()));
+        }
+        Map<Long, BigDecimal> cursor = new LinkedHashMap<>();
+        locked.forEach((itemId, item) -> cursor.put(itemId, scale(item.getQuantity())));
+        for (InvApplyLine line : applyLines) {
+            InvItem item = locked.get(line.getItemId());
+            BigDecimal before = cursor.get(line.getItemId());
+            BigDecimal after = before.subtract(scale(line.getApplyQty()));
+            cursor.put(line.getItemId(), after);
+            InvStockTxn txn = new InvStockTxn();
+            txn.setItemId(item.getId()); txn.setTxnType(TXN_OUT); txn.setQty(line.getApplyQty());
+            txn.setQtyBefore(before); txn.setQtyAfter(after); txn.setBizId(id); txn.setBizNo(apply.getApplyNo());
+            txn.setRemark(apply.getPurpose()); txnMapper.insert(txn);
+        }
+        String operator = SecurityUtils.getUsername();
+        for (var entry : cursor.entrySet()) {
+            var uw = Wrappers.<InvItem>lambdaUpdate().eq(InvItem::getId, entry.getKey())
+                    .set(InvItem::getQuantity, entry.getValue()).set(InvItem::getUpdateTime, LocalDateTime.now());
+            if (operator != null) uw.set(InvItem::getUpdateBy, operator);
+            itemMapper.update(null, uw);
+        }
+        apply.setApprovalStatus("APPROVED"); apply.setStatus("DONE"); apply.setApprovedBy(reviewer);
+        apply.setApprovedAt(LocalDateTime.now()); apply.setReviewRemark(remark); applyMapper.updateById(apply);
+        return detail(id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public InvApply create(ApplyCreateRequest request) {
+        requireApplicant();
         if (request == null || request.getLines() == null || request.getLines().isEmpty()) {
             throw new BizException(HttpStatus.BAD_REQUEST, "申领明细不能为空");
         }
@@ -73,20 +135,9 @@ public class ApplyServiceImpl implements ApplyService {
             locked.put(itemId, item);
         }
 
-        Map<Long, BigDecimal> needByItem = new LinkedHashMap<>();
         for (ApplyCreateRequest.Line line : request.getLines()) {
-            BigDecimal qty = Qtys.positive(line.getApplyQty(), "申领数量");
-            needByItem.merge(line.getItemId(), qty, BigDecimal::add);
+            Qtys.positive(line.getApplyQty(), "申领数量");
         }
-        for (Map.Entry<Long, BigDecimal> entry : needByItem.entrySet()) {
-            InvItem item = locked.get(entry.getKey());
-            BigDecimal have = scale(item.getQuantity());
-            if (have.compareTo(entry.getValue()) < 0) {
-                throw new BizException(HttpStatus.BAD_REQUEST,
-                        "库存不足：" + item.getItemName() + " 现有" + plain(have) + " 需要" + plain(entry.getValue()));
-            }
-        }
-
         LoginUser user = SecurityUtils.getLoginUser();
         String purpose = text(request.getPurpose(), 255, "用途");
         InvApply apply = new InvApply();
@@ -94,17 +145,12 @@ public class ApplyServiceImpl implements ApplyService {
         apply.setApplicantId(user.getUserId());
         apply.setApplicantName(applicantName(user));
         apply.setPurpose(purpose);
-        apply.setStatus("DONE");
+        apply.setStatus("PENDING");
+        apply.setApprovalStatus("PENDING");
         applyMapper.insert(apply);
-
-        Map<Long, BigDecimal> cursor = new LinkedHashMap<>();
-        locked.forEach((id, item) -> cursor.put(id, scale(item.getQuantity())));
         for (ApplyCreateRequest.Line line : request.getLines()) {
             InvItem item = locked.get(line.getItemId());
             BigDecimal qty = Qtys.positive(line.getApplyQty(), "申领数量");
-            BigDecimal before = cursor.get(item.getId());
-            BigDecimal after = before.subtract(qty);
-            cursor.put(item.getId(), after);
 
             InvApplyLine row = new InvApplyLine();
             row.setApplyId(apply.getId());
@@ -113,29 +159,6 @@ public class ApplyServiceImpl implements ApplyService {
             row.setUnit(StringUtils.hasText(item.getUnit()) ? item.getUnit() : "个");
             row.setApplyQty(qty);
             lineMapper.insert(row);
-
-            InvStockTxn txn = new InvStockTxn();
-            txn.setItemId(item.getId());
-            txn.setTxnType(TXN_OUT);
-            txn.setQty(qty);
-            txn.setQtyBefore(before);
-            txn.setQtyAfter(after);
-            txn.setBizId(apply.getId());
-            txn.setBizNo(apply.getApplyNo());
-            txn.setRemark(purpose);
-            txnMapper.insert(txn);
-        }
-        String operator = SecurityUtils.getUsername();
-        LocalDateTime now = LocalDateTime.now();
-        for (Map.Entry<Long, BigDecimal> entry : cursor.entrySet()) {
-            var uw = Wrappers.<InvItem>lambdaUpdate()
-                    .eq(InvItem::getId, entry.getKey())
-                    .set(InvItem::getQuantity, entry.getValue())
-                    .set(InvItem::getUpdateTime, now);
-            if (operator != null) {
-                uw.set(InvItem::getUpdateBy, operator);
-            }
-            itemMapper.update(null, uw);
         }
         return detail(apply.getId());
     }
@@ -223,5 +246,17 @@ public class ApplyServiceImpl implements ApplyService {
 
     private String trimToNull(String raw) {
         return StringUtils.hasText(raw) ? raw.trim() : null;
+    }
+
+    private void requireReviewer() {
+        var roles = SecurityUtils.getLoginUser().getRoles();
+        if (roles == null || roles.size() != 1 || !(roles.contains("ADMIN") || roles.contains("WAREHOUSE")))
+            throw new BizException(HttpStatus.FORBIDDEN, "仅管理员或仓管可审批用品申领");
+    }
+
+    private void requireApplicant() {
+        var roles = SecurityUtils.getLoginUser().getRoles();
+        if (roles == null || roles.size() != 1 || !roles.contains("APPLICANT"))
+            throw new BizException(HttpStatus.FORBIDDEN, "仅用品申领人可发起申领");
     }
 }

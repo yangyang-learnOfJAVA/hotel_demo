@@ -64,7 +64,11 @@ public class SecurityConfig {
                         .requestMatchers("/api/purchase/**").hasAnyRole("ADMIN", "BUYER")
                         .requestMatchers(HttpMethod.GET, "/api/inventory/stocks", "/api/inventory/applies/**")
                             .hasAnyRole("APPLICANT", "ADMIN", "WAREHOUSE")
-                        .requestMatchers("/api/inventory/applies/**").hasAnyRole("APPLICANT", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/inventory/applies")
+                            .hasRole("APPLICANT")
+                        .requestMatchers(HttpMethod.PATCH, "/api/inventory/applies/*/approval")
+                            .hasAnyRole("ADMIN", "WAREHOUSE")
+                        .requestMatchers("/api/inventory/applies/**").hasAnyRole("APPLICANT", "ADMIN", "WAREHOUSE")
                         .requestMatchers("/api/inventory/**").hasAnyRole("ADMIN", "WAREHOUSE")
                         .anyRequest().denyAll())
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

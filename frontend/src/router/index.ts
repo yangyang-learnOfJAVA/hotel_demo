@@ -109,12 +109,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/inventory/check/index.vue'),
       },
       {
-        path: 'master/supplier',
-        name: 'master-supplier',
-        meta: { title: '供应商', module: 'master' },
-        component: () => import('@/views/master/supplier/index.vue'),
-      },
-      {
         path: 'system/user',
         name: 'system-user',
         meta: { title: '账号与权限', module: 'system' },
