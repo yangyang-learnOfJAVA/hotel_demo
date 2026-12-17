@@ -28,11 +28,7 @@
       <el-button type="primary" @click="openCreate">新增账号</el-button>
     </div>
     <el-button @click="manualOpen = true">账号使用手册</el-button>
-    <el-dialog v-model="manualOpen" title="账号使用手册" width="min(560px, 94vw)">
-      <h3>审核新员工</h3><p>筛选待审核账号，核实员工身份，在编辑窗口选择角色并启用。厨房员工还需选择出品岗位。</p>
-      <h3>变更与停用</h3><p>员工调岗后更新角色和岗位。离岗时停用账号，已登录的员工下次请求时需要重新认证。</p>
-      <h3>找回密码</h3><p>线下核实本人身份后生成重置码，私下交给员工。员工可在登录页使用，有效期为 15 分钟。</p>
-    </el-dialog>
+    <AccountManualDialog v-model="manualOpen" />
     <ExportTable v-loading="loading" :data="rows" stripe export-name="账号列表">
       <el-table-column prop="username" label="账号" min-width="120" />
       <el-table-column prop="realName" label="姓名" min-width="110" />
@@ -136,6 +132,7 @@
 <script setup lang="ts">
 import { exportablePage } from '@/utils/listExport'
 import ExportTable from '@/components/ExportTable.vue'
+import AccountManualDialog from '@/components/AccountManualDialog.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { changeUserStatus, createUser, listRoles, listStations, pageUsers, updateUser } from '@/api/system'

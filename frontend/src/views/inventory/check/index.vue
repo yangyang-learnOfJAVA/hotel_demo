@@ -1,8 +1,5 @@
 <template>
   <el-card class="panel" shadow="never">
-    <el-alert title="这个功能用于核对贵重用品的账面库存与现场实盘数量" type="info" :closable="false" show-icon class="purpose">
-      新建盘点时填写实际数，系统保存“实盘 − 账面”的盘盈/盘亏差额供核查；只记录差异，不会自动增减库存。普通用品无需在这里盘点。
-    </el-alert>
     <el-form class="filter" :inline="true" @submit.prevent="search">
       <el-form-item label="盘点日期">
         <el-date-picker
@@ -21,11 +18,18 @@
     </el-form>
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新建盘点</el-button>
+      <DataSourceHint label="使用说明" title="贵重品账实怎么用" :items="helpItems" :note="helpNote" />
     </div>
     <ExportTable v-loading="loading" :data="rows" stripe export-name="贵重品盘点">
       <el-table-column prop="checkNo" label="单号" min-width="160" />
       <el-table-column label="盘点日期" width="130">
         <template #default="{ row }">{{ row.checkDate || '—' }}</template>
+      </el-table-column>
+      <el-table-column label="盘点物品" min-width="220" show-overflow-tooltip>
+        <template #default="{ row }">{{ lineSummary(row) }}</template>
+      </el-table-column>
+      <el-table-column label="差异摘要" min-width="220" show-overflow-tooltip>
+        <template #default="{ row }">{{ diffSummary(row) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
@@ -130,6 +134,7 @@
 <script setup lang="ts">
 import { exportablePage } from '@/utils/listExport'
 import ExportTable from '@/components/ExportTable.vue'
+import DataSourceHint from '@/components/DataSourceHint.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createCheck, listCheckDiffs, pageChecks, pageStocks } from '@/api/inventory'
@@ -161,6 +166,13 @@ const diffLoading = ref(false)
 const diffs = ref<CheckLine[]>([])
 const current = ref<CheckOrder | null>(null)
 const diffTitle = computed(() => (current.value ? `${current.value.checkNo} 差额` : '差额'))
+const helpItems = [
+  { label: '用途', text: '核对贵重用品的账面库存与现场实盘数量；普通用品不在本页盘点。' },
+  { label: '新建盘点', text: '点「新建盘点」选择日期、填写备注和实盘数量；没有填实盘数量的行不会提交。' },
+  { label: '看差额', text: '保存后列表显示盘点物品和差异摘要；点「差额」查看有差异的明细。差额 = 实盘 − 账面，正数为盘盈、负数为盘亏。' },
+  { label: '不会改库存', text: '盘点只记录差异，不自动增减库存，也不替代入库、申领或库存调整流程。' },
+]
+const helpNote = '盘点数据只反映盘点当时的账面和实盘，不替代库存流水。'
 
 function diffClass(value: number | null) {
   if (value === null || Number.isNaN(value) || value === 0) return 'flat'
@@ -175,6 +187,22 @@ function previewDiff(row: DraftLine) {
 function formatPreview(row: DraftLine) {
   const diff = previewDiff(row)
   return diff === null ? '—' : formatQty(diff)
+}
+
+function lineSummary(row: CheckOrder) {
+  const lines = row.lines ?? []
+  return lines.length ? lines.map(line => line.itemName).filter(Boolean).join('、') : '—'
+}
+
+function diffSummary(row: CheckOrder) {
+  const lines = row.lines ?? []
+  if (!lines.length) return '—'
+  const changed = lines.filter(line => Number(line.diffQty || 0) !== 0)
+  if (!changed.length) return '账实相符'
+  return changed.map(line => {
+    const value = Number(line.diffQty)
+    return `${line.itemName} ${value > 0 ? '+' : ''}${formatQty(value)} ${line.unit}`
+  }).join('；')
 }
 
 async function load() {
@@ -284,7 +312,14 @@ onMounted(load)
   color: #516579;
   font-size: 13px;
 }
-.purpose { margin-bottom: 16px; }
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
 .flat {
   color: #667b90;
 }

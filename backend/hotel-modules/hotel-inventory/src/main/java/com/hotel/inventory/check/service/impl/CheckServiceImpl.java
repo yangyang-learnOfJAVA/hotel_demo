@@ -27,7 +27,9 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -104,7 +106,18 @@ public class CheckServiceImpl implements CheckService {
                 .le(q.getEndDate() != null, InvCheck::getCheckDate, q.getEndDate())
                 .orderByDesc(InvCheck::getCheckDate)
                 .orderByDesc(InvCheck::getId));
-        return Pages.result(page);
+        PageResult<InvCheck> result = Pages.result(page);
+        if (!result.getRows().isEmpty()) {
+            List<Long> ids = result.getRows().stream().map(InvCheck::getId).toList();
+            Map<Long, List<InvCheckLine>> lines = new LinkedHashMap<>();
+            for (InvCheckLine line : lineMapper.selectList(Wrappers.<InvCheckLine>lambdaQuery()
+                    .in(InvCheckLine::getCheckId, ids)
+                    .orderByAsc(InvCheckLine::getId))) {
+                lines.computeIfAbsent(line.getCheckId(), key -> new ArrayList<>()).add(line);
+            }
+            result.getRows().forEach(check -> check.setLines(lines.getOrDefault(check.getId(), List.of())));
+        }
+        return result;
     }
 
     @Override
