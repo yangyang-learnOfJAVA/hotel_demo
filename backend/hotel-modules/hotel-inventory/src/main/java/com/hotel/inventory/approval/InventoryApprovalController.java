@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 用品申领、贵重用品修改共用的本地模拟飞书审批入口。
- * 本页不调用真实飞书，只在系统内按角色流转节点并留下记录。
+ * 用品申领、贵重用品修改共用的内置两级审批入口。
+ * 流程、节点、意见与抄送全部在系统内按角色流转并留下记录。
  */
 @RestController
 @RequestMapping("/api/inventory/approvals")

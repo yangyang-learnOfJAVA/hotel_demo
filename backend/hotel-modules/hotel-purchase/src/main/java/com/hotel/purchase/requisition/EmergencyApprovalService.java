@@ -27,7 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 截止后紧急食材审批的本地模拟。流程、节点、抄送都在本库落记录，不调用真实飞书。
+ * 截止后紧急食材的内置两级审批。流程、节点、抄送全部在本库记录。
  */
 @Slf4j
 @Service

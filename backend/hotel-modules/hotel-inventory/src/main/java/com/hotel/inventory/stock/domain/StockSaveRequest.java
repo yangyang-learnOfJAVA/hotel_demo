@@ -7,7 +7,7 @@ import java.math.BigDecimal;
 
 /**
  * 新增或修改用品。修改时忽略 quantity，数量只能走入库或申领。
- * 编辑前后任一方为贵重品时，修改提交模拟飞书审批而不是立即生效。
+ * 编辑前后任一方为贵重品时，修改提交内置两级审批而不是立即生效。
  */
 @Data
 public class StockSaveRequest {

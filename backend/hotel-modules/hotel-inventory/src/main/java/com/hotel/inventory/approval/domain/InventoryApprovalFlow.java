@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 库存域审批流视图。流程节点沿用系统现有的本地模拟飞书配置：
+ * 库存域审批流视图。流程节点采用系统内置两级审批：
  * 管理员初审 → 采购复核 → 抄送仓管。
  */
 @Data

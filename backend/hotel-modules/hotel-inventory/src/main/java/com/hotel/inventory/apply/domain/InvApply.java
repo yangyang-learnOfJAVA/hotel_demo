@@ -13,7 +13,7 @@ import lombok.EqualsAndHashCode;
 import java.util.List;
 
 /**
- * 申领单头 inv_apply。新申领由 InventoryApprovalService 驱动两级模拟飞书审批，
+ * 申领单头 inv_apply。新申领由 InventoryApprovalService 驱动内置两级审批，
  * 终审通过后才扣库存；流程节点与抄送另外存储。
  */
 @Data

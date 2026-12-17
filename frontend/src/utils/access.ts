@@ -25,7 +25,7 @@ export function navigation(user: UserInfo | null) {
   ])
   group('inventory', '库存申领', [
     [admin || warehouse, 'stock', '用品库存'],
-    // 所有登录员工都可发起用品申领；审批与抄送使用同一套本地模拟飞书流程。
+    // 所有登录员工都可发起用品申领；审批与抄送使用同一套内置两级审批流程。
     [!!role, 'apply', '申领备案'],
     [!!role, 'approval', '用品审批'],
     [admin || warehouse, 'alert', '安全库存告警'],

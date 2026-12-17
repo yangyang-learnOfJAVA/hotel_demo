@@ -65,7 +65,7 @@ public class PreciousTraceService {
                 WHERE e.event_type='OPENING' AND e.occurred_at < ?
                 """, Integer.class, date.plusDays(1).atStartOfDay());
         missing.add("实际使用来自员工登记和手工导入。同一笔使用只登记一次，使用数量不含另行登记的报损。");
-        missing.add("导入记录不代表连续期间已完整。仍需核实期初范围、历史到货及使用、报损和单位，暂不计算推算余额。");
+        missing.add("余额计算条件：请补齐连续期间的期初、历史到货、正常使用、报损，并统一计量单位；条件满足后显示推算余额。");
         if (source.draftCount() > 0) missing.add("当日有 " + source.draftCount() + " 张送货草稿，未确认实收，不计入到货流水。");
         if (unclassified > 0) missing.add("当日有 " + unclassified + " 条已确认送货明细未确定标准品名，尚不能判断是否属于贵重食材，请在送货单核对。");
         return new PreciousTraceBoard(date.toString(), LocalDateTime.now(ZoneId.of("Asia/Shanghai")).toString(),

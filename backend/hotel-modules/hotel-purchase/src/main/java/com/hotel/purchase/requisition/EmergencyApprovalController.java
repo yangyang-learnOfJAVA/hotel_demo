@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 截止后紧急食材的模拟审批：流程、节点处理与抄送，不调用真实飞书。
+ * 截止后紧急食材的内置两级审批：流程、节点处理与抄送均在系统内落库。
  */
 @RestController
 @RequestMapping("/api/purchase/emergency")

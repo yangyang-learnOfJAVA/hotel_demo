@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>申领备案</h2>
-        <p>所有登录员工都可以发起用品申领。提交后走本地模拟飞书审批：管理员初审 → 采购复核 → 抄送仓管，终审通过后才扣减库存。</p>
+        <p>所有登录员工都可以发起用品申领。提交后进入内置两级审批：管理员初审 → 采购复核 → 抄送仓管，终审通过后才扣减库存。</p>
       </div>
       <el-button type="primary" @click="openCreate">发起申领</el-button>
     </div>
@@ -77,7 +77,7 @@
       type="info"
       :closable="false"
       show-icon
-      title="提交后进入本地模拟飞书审批"
+      title="提交后进入两级审批"
       description="管理员初审 → 采购复核；最后一个节点通过后才扣减库存并抄送仓管，退回不会扣库存。"
     />
     <el-form label-width="72px">
@@ -131,7 +131,7 @@
 
       <section v-if="detail.flow" class="flow-section">
         <div class="flow-head">
-          <h4>本地模拟飞书审批</h4>
+          <h4>审批流程</h4>
           <span>流程号 {{ detail.flow.id.slice(-8) }}</span>
         </div>
         <ApprovalSteps

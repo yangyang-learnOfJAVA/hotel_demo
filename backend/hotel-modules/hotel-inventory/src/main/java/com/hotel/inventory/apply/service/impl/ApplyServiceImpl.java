@@ -41,7 +41,7 @@ import java.util.stream.Collectors;
 
 /**
  * 用品申领不再限定申领人角色：所有登录员工都可以发起。
- * 沿用本地模拟飞书的两级审批，末节点通过后才锁定用品并一次性扣减库存。
+ * 沿用内置两级审批，末节点通过后才锁定用品并一次性扣减库存。
  */
 @Service
 @RequiredArgsConstructor

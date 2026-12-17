@@ -7,7 +7,7 @@
         <el-radio-button value="inbound">供应商入库明细</el-radio-button>
       </el-radio-group>
       <span class="view-explain">
-        <template v-if="viewMode === 'stock'">普通用品编辑立即生效并记录修改日志；贵重用品的编辑提交模拟飞书审批。</template>
+        <template v-if="viewMode === 'stock'">普通用品编辑立即生效并记录修改日志；贵重用品的编辑进入两级审批。</template>
         <template v-else-if="viewMode === 'ledger'">原始《用品进销存》数据已融入本页，可按月份与物料名称查询数量和金额。</template>
         <template v-else>供应商入库原始行可按日、按月查看含税金额、抵扣税金额和税额；部分字段可编辑，金额自动重算。</template>
       </span>
@@ -407,7 +407,7 @@
       :closable="false"
       show-icon
       title="贵重用品修改需要审批"
-      description="保存后将提交本地模拟飞书审批（管理员初审 → 采购复核）。终审通过后才应用修改；通过前库存资料保持不变，并抄送仓管。"
+      description="保存后进入管理员初审 → 采购复核流程。终审通过后应用修改；通过前库存资料保持不变，并抄送仓管。"
     />
     <el-form ref="formRef" :model="form" :rules="rules" label-width="88px">
       <el-form-item label="名称" prop="itemName">

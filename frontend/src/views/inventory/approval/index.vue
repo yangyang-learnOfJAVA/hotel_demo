@@ -2,7 +2,7 @@
   <div v-loading="loading && !board" class="approval-page">
     <div class="heading">
       <div>
-        <p class="eyebrow">库存申领 · 本地模拟飞书审批</p>
+        <p class="eyebrow">库存申领 · 审批中心</p>
         <h1>用品审批</h1>
         <p>{{ description }}</p>
       </div>

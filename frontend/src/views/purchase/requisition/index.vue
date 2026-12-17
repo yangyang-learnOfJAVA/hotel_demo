@@ -206,7 +206,7 @@
                       <el-button size="small" @click="draft.editing = true">手动修改</el-button>
                       <el-button size="small" @click="draft.confirmedName = draft.material.itemName">确认使用原品名</el-button>
                     </div>
-                    <small>候选仅供参考；数量和单位不会自动修改。新品名可核对后保留。</small>
+                    <small>点选候选后更新品名和类别，数量和单位保持原值；新品名可核对后保留。</small>
                   </div>
                 </div>
                 <el-button link type="primary" @click="draft.editing = !draft.editing">{{ draft.editing ? '完成' : '修改' }}</el-button>
