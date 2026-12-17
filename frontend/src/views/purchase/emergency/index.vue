@@ -8,6 +8,7 @@
       </div>
       <div class="heading-actions">
         <span class="live">{{ live ? '实时同步' : '定时刷新' }} · {{ updatedText }}</span>
+        <el-date-picker v-model="dateFilter" type="date" value-format="YYYY-MM-DD" placeholder="全部业务日期" aria-label="业务日期" />
         <el-button @click="refresh()">刷新</el-button>
       </div>
     </div>
@@ -19,7 +20,7 @@
       </div>
       <div class="summary-item">
         <span>{{ role === 'warehouse' ? '已抄送给我' : '正在进行' }}</span>
-        <strong>{{ role === 'warehouse' ? (data?.flows.length ?? 0) : pendingCount }}<small>条</small></strong>
+        <strong>{{ role === 'warehouse' ? (visibleFlows.length) : pendingCount }}<small>条</small></strong>
       </div>
       <div class="simulation-note">
         <b>这是本地模拟流程</b>
@@ -27,9 +28,9 @@
       </div>
     </div>
 
-    <el-empty v-if="!loading && !data?.flows.length" :description="emptyText" />
+    <el-empty v-if="!loading && !visibleFlows.length" :description="emptyText" />
 
-    <section v-for="flow in data?.flows ?? []" :key="flow.id" class="flow-card">
+    <section v-for="flow in visibleFlows" :key="flow.id" class="flow-card">
       <header class="flow-head">
         <div class="flow-title">
           <span class="urgent-tag">紧急</span>
@@ -132,11 +133,15 @@ import {
   type EmergencyCc,
   type EmergencyFlow,
 } from '@/api/purchase'
+import { useRoute } from 'vue-router'
 import { formatTime } from '@/utils/format'
 import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+const route = useRoute()
+const dateFilter = ref(typeof route.query.date === 'string' ? route.query.date : '')
 const data = ref<EmergencyBoard | null>(null)
+const visibleFlows = computed(() => (data.value?.flows ?? []).filter(flow => !dateFilter.value || flow.date === dateFilter.value))
 const loading = ref(false)
 const live = ref(false)
 const actionOpen = ref(false)
@@ -151,8 +156,8 @@ let queued = false
 
 const role = computed(() => data.value?.role ?? '')
 const accountId = computed(() => Number(data.value?.currentAccount.id || 0))
-const actionableCount = computed(() => (data.value?.flows ?? []).filter(flow => flow.actionable).length)
-const pendingCount = computed(() => (data.value?.flows ?? []).filter(flow => flow.status === 'pending').length)
+const actionableCount = computed(() => visibleFlows.value.filter(flow => flow.actionable).length)
+const pendingCount = computed(() => visibleFlows.value.filter(flow => flow.status === 'pending').length)
 const heading = computed(() => {
   if (role.value === 'warehouse') return '紧急审批抄送'
   if (role.value === 'employee') return '我的紧急审批'
@@ -166,6 +171,7 @@ const description = computed(() => {
   return ''
 })
 const emptyText = computed(() => {
+  if (dateFilter.value) return '该业务日期没有可查看的紧急审批'
   if (role.value === 'buyer') return '管理员初审通过后，紧急申报会出现在这里'
   if (role.value === 'employee') return '你还没有提交过紧急申报'
   if (role.value === 'warehouse') return '暂无抄送给你的紧急审批'

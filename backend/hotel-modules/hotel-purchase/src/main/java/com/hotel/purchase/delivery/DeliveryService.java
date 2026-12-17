@@ -60,10 +60,19 @@ public class DeliveryService {
             new TypeReference<>() {
             };
     private static final String CANDIDATE_SELECT = """
-            SELECT id, biz_date, station_name, category_name, item_name, quantity, unit,
-                   COALESCE(recv_qty, 0) AS received_qty, person_name, note
-            FROM pur_req_entry
-            WHERE deleted = 0 AND status = 'approved'
+            WITH approved AS (
+                SELECT id,biz_date,station_name,category_name,item_name,quantity,unit,person_name,note,submitted_at,
+                       COALESCE(recv_qty,0) AS received_qty,
+                       SUM(CASE WHEN quantity<0 THEN -quantity ELSE 0 END)
+                         OVER (PARTITION BY biz_date,station_name,item_name,unit) AS reductions,
+                       COALESCE(SUM(GREATEST(quantity-COALESCE(recv_qty,0),0))
+                         OVER (PARTITION BY biz_date,station_name,item_name,unit
+                               ORDER BY submitted_at DESC,id DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS newer
+                FROM pur_req_entry WHERE deleted=0 AND status='approved'
+            )
+            SELECT id,biz_date,station_name,category_name,item_name,unit,received_qty,person_name,note,submitted_at,
+                   quantity - LEAST(GREATEST(quantity-received_qty,0),GREATEST(reductions-newer,0)) AS quantity
+            FROM approved WHERE quantity>0
             """;
 
     private final JdbcTemplate jdbc;
@@ -82,6 +91,7 @@ public class DeliveryService {
         String wanted = matchKey(text(keyword));
         List<DeliveryMatchInfo> matches = new ArrayList<>();
         for (DeliveryMatchInfo candidate : approvedCandidates()) {
+            if (candidate.getQuantity().signum() == 0) continue;
             if (!wantedDate.isEmpty() && !wantedDate.equals(candidate.getDate())) {
                 continue;
             }
@@ -301,8 +311,8 @@ public class DeliveryService {
                     throw bad("第 " + (index + 1) + " 行：匹配的金额分摊缺失，请重新保存送货单");
                 }
                 DeliveryMatchInfo candidate = findApprovedCandidate(match.getEntryId());
-                if (candidate == null) {
-                    throw bad("第 " + (index + 1) + " 行：匹配的申报不存在或未通过审核");
+                if (candidate == null || candidate.getQuantity().signum() == 0) {
+                    throw bad("第 " + (index + 1) + " 行：匹配的申报不可用，请重新核对减量及审核状态");
                 }
                 currentQty.merge(candidate.getId(), match.getReceivedQty(), BigDecimal::add);
                 currentAmount.merge(candidate.getId(), match.getAmount(), BigDecimal::add);
@@ -599,7 +609,7 @@ public class DeliveryService {
             }
             DeliveryMatchInfo candidate = findApprovedCandidate(entryId);
             if (candidate == null) {
-                throw bad("第 " + displayedNo + " 行：匹配的申报不存在或未通过审核");
+                throw bad("第 " + displayedNo + " 行：匹配的申报不可用，请重新核对减量及审核状态");
             }
             BigDecimal received = source.getReceivedQty();
             if (received == null && rawMatches.size() == 1) {

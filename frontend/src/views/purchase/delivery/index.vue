@@ -314,8 +314,10 @@ import {
 } from '@/api/purchase'
 import { formatTime } from '@/utils/format'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
+const route = useRoute()
 const board = ref<DeliveryBoard | null>(null)
 const loading = ref(false)
 const uploading = ref(false)
@@ -680,7 +682,16 @@ function formatMoney(value: number | null | string | undefined) {
 
 onMounted(async () => {
   await refresh()
+  openSourceDelivery()
 })
+function openSourceDelivery() {
+  const value = route.query.deliveryId
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return
+  const id = Number(value)
+  if (board.value?.deliveries.some(item => item.id === id)) selectedId.value = id
+  else ElMessage.warning('来源送货单当前不可用，请核对单号')
+}
+watch(() => route.query.deliveryId, openSourceDelivery)
 </script>
 
 <style scoped>

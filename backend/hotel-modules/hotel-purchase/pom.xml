@@ -14,6 +14,15 @@
 
     <dependencies>
         <dependency>
+            <groupId>com.alibaba</groupId>
+            <artifactId>easyexcel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>com.hotel</groupId>
             <artifactId>hotel-framework</artifactId>
         </dependency>
@@ -26,4 +35,14 @@
             <artifactId>hotel-integration</artifactId>
         </dependency>
     </dependencies>
+    <build>
+        <resources>
+            <resource><directory>src/main/resources</directory></resource>
+            <resource>
+                <directory>${project.basedir}/../../../sql/purchase</directory>
+                <includes><include>20261217_trace_manual_import.sql</include><include>20261217_kitchen_allocation.sql</include><include>20261217_precious_registration.sql</include></includes>
+                <targetPath>db</targetPath>
+            </resource>
+        </resources>
+    </build>
 </project>

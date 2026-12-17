@@ -1,6 +1,11 @@
 const digits = '零一二三四五六七八九'
 export function quantity(input: string): number {
-  const value = input.trim().replace(/两/g, '二').replace(/〇/g, '零')
+  const value = input.normalize('NFKC').trim().replace(/两/g, '二').replace(/〇/g, '零')
+  const sign = value.match(/^(?:减少|减|[-−负])/)
+  if (sign) {
+    const magnitude = value.slice(sign[0].length).trim()
+    return /^(?:减少|减|[-−负])/.test(magnitude) ? NaN : -quantity(magnitude)
+  }
   if (value === '半') return 0.5
   if (/^\d+(\.\d+)?$/.test(value)) return Number(value)
   if (!/^[零一二三四五六七八九十百千]+(点[零一二三四五六七八九]+)?$/.test(value)) return NaN
@@ -20,7 +25,11 @@ export function quantity(input: string): number {
   return total + current + Number('0.' + Array.from(fraction, c => digits.indexOf(c)).join(''))
 }
 
-const measure = /(\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千点]+|半)(公斤|千克|毫升|kg|ml|斤儿|斤|金(?!针菇|枪鱼|桔|橘|瓜)|克|个|只|箱|包|条|把|棵|瓶|盒|份|袋|桶|件|块|根|颗|盘|升|头(?!鲍)|板|筐|框|打|扎|支|g)/gi
+export function validRequisitionQuantity(value: number) {
+  return Number.isFinite(value) && value !== 0
+}
+
+const measure = /((?:减少|减|[-−负])?(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千点]+|半))(公斤|千克|毫升|kg|ml|斤儿|斤|金(?!针菇|枪鱼|桔|橘|瓜)|克|个|只|箱|包|条|把|棵|瓶|盒|份|袋|桶|件|块|根|颗|盘|升|头(?!鲍)|板|筐|框|打|扎|支|g)/gi
 
 function cleanName(text: string) {
   return text.replace(/^(?:还有|以及|再要|再来|和(?!牛)|再|要|的)+/, '').replace(/(?:需要|要|以及|和|再)$/, '')
@@ -50,7 +59,7 @@ export function parseOrder(text: string) {
     })
     const last = matches[matches.length - 1]
     if ((!prefix && last.index + last[0].length !== line.length) ||
-        rows.some(row => !row.itemName || !(row.quantity > 0))) {
+        rows.some(row => !row.itemName || !validRequisitionQuantity(row.quantity))) {
       failures.push(raw.trim())
       continue
     }

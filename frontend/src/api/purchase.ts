@@ -1,6 +1,111 @@
 import request from '@/utils/request'
 import type { ApiResult } from '@/types/api'
 
+export interface PreciousReceipt {
+  eventId: string
+  deliveryId: number
+  deliveryNo: string | null
+  lineNo: number | null
+  date: string
+  itemName: string
+  originalName: string
+  quantity: number | null
+  unit: string | null
+  unitPrice: number | null
+  amount: number | null
+  supplier: string | null
+  actor: string | null
+  confirmedAt: string | null
+  mappingRequired: boolean
+  mappingNote: string
+  recognitionNote: string | null
+}
+
+export interface PreciousTraceBoard {
+  date: string
+  fetchedAt: string
+  receiptStatus: string
+  usageStatus: string
+  balanceAvailable: boolean
+  lossDetailsVisible: boolean
+  draftCount: number
+  confirmedLineCount: number
+  unclassifiedLineCount: number
+  receipts: PreciousReceipt[]
+  losses: PreciousRegistrationEvent[]
+  missingReasons: string[]
+  manualEvents: TraceManualEvent[]
+  openingCount: number
+  usageRecords: PreciousRegistrationEvent[]
+}
+
+export interface PreciousRegistrationEvent {
+  eventId: string
+  itemName: string
+  department: string
+  person: string
+  quantity: number
+  unit: string
+  reason: string
+  occurredAt: string
+  demo: boolean
+}
+
+export interface TraceManualEvent {
+  eventId: string
+  type: 'OPENING' | 'USAGE'
+  occurredAt: string
+  itemName: string
+  department: string
+  quantity: number
+  unit: string
+  actor: string
+  sourceNo: string
+  sourceLine: string
+  remark: string
+  batchId: string
+  importedBy: string
+  importedAt: string
+}
+
+export interface TraceImportPreview {
+  fileHash: string
+  validCount: number
+  errorCount: number
+  rows: {
+    rowNo: number; type: string; occurredAt: string; itemName: string; department: string
+    quantity: number | null; unit: string; actor: string; sourceNo: string; sourceLine: string; remark: string; errors: string[]
+  }[]
+}
+
+export interface TraceImportBatch {
+  id: string; fileName: string; rowCount: number; status: 'ACTIVE' | 'VOID'
+  importedBy: string; importedAt: string; voidedBy: string | null; voidedAt: string | null; voidReason: string | null
+}
+
+export function downloadTraceImportTemplate() {
+  return request.get<Blob>('/purchase/precious-trace/import/template', { responseType: 'blob' }).then(res => res.data)
+}
+export function previewTraceImport(file: File) {
+  const form = new FormData(); form.append('file', file)
+  return request.post<ApiResult<TraceImportPreview>>('/purchase/precious-trace/import/preview', form).then(take)
+}
+export function confirmTraceImport(file: File, fileHash: string, usageExcludesLosses: boolean) {
+  const form = new FormData(); form.append('file', file); form.append('fileHash', fileHash)
+  form.append('usageExcludesLosses', String(usageExcludesLosses))
+  return request.post<ApiResult<{ batchId: string; rowCount: number }>>('/purchase/precious-trace/import/confirm', form).then(take)
+}
+export function fetchTraceImportBatches() {
+  return request.get<ApiResult<TraceImportBatch[]>>('/purchase/precious-trace/import/batches').then(take)
+}
+export function voidTraceImportBatch(id: string, reason: string) {
+  return request.post<ApiResult<void>>(`/purchase/precious-trace/import/batches/${id}/void`, { reason }).then(take)
+}
+
+export function fetchPreciousTrace(date: string) {
+  return request.get<ApiResult<PreciousTraceBoard>>('/purchase/precious-trace', { params: { date } }).then(take)
+}
+
 function take<T>(res: { data: ApiResult<T> }) {
   return res.data.data
 }
@@ -54,6 +159,8 @@ export interface KitchenRequisition {
 }
 
 export interface KitchenLoss {
+  recordType: 'USAGE' | 'LOSS'
+  demo: boolean
   id: string
   itemName: string
   department: string
@@ -73,6 +180,7 @@ export interface KitchenBoard {
   categories: string[]
   requisitions: KitchenRequisition[]
   losses: KitchenLoss[]
+  urgentPendingByDate: Record<string, number>
   preciousItems: string[]
   collection?: KitchenCollectionWindow
   updatedAt: string
@@ -177,12 +285,64 @@ export function pingDelivery() {
   return request.get<ApiResult<string>>('/purchase/deliveries/ping')
 }
 
-export function pingAllocation() {
-  return request.get<ApiResult<string>>('/purchase/allocations/ping')
+export interface KitchenSplit {
+  id: string
+  stationId: number
+  station: string | null
+  quantity: number
+  amount: number
+  remark: string | null
+  operator: string | null
+  updatedAt: string | null
 }
 
-export function pingCost() {
-  return request.get<ApiResult<string>>('/purchase/costs/ping')
+export interface KitchenAllocationLine {
+  id: string
+  deliveryId: string
+  deliveryNo: string | null
+  supplier: string | null
+  lineNo: number | null
+  itemName: string
+  unit: string
+  quantity: number | null
+  unitPrice: number | null
+  amount: number | null
+  splits: KitchenSplit[]
+}
+
+export interface KitchenAllocationBoard {
+  date: string
+  draftCount: number
+  stations: { id: number; name: string }[]
+  lines: KitchenAllocationLine[]
+}
+
+export interface DailyCost {
+  date: string
+  storeTotal: number
+  assignedTotal: number
+  difference: number | null
+  draftCount: number
+  missingAmounts: number
+  kitchens: { stationId: number; kitchen: string; amount: number }[]
+  lines: KitchenAllocationLine[]
+}
+
+export function fetchKitchenAllocations(date: string) {
+  return request.get<ApiResult<KitchenAllocationBoard>>('/purchase/allocations', { params: { date } }).then(take)
+}
+
+export function saveKitchenAllocation(lineId: string, date: string, version: string,
+  splits: { stationId: number | null; quantity: number | null; remark: string }[]) {
+  return request.put<ApiResult<void>>(`/purchase/allocations/${lineId}`, { version, splits }, { params: { date } }).then(take)
+}
+
+export function fetchDailyCost(date: string) {
+  return request.get<ApiResult<DailyCost>>('/purchase/costs', { params: { date } }).then(take)
+}
+
+export function exportDailyCost(date: string) {
+  return request.get<Blob>('/purchase/costs/export', { params: { date }, responseType: 'blob' }).then(res => res.data)
 }
 
 export function fetchKitchenBoard() {
@@ -209,7 +369,7 @@ export function resubmitKitchen(body: KitchenLine & { id: string; emergencyReaso
   return request.post<ApiResult<KitchenBoard>>('/purchase/requisitions/resubmit', body).then(take)
 }
 
-export function submitKitchenLoss(body: { itemName: string; quantity: number; unit: string; reason: string }) {
+export function submitKitchenLoss(body: { recordType: 'USAGE' | 'LOSS'; itemName: string; quantity: number; unit: string; reason: string }) {
   return request.post<ApiResult<KitchenBoard>>('/purchase/requisitions/loss', body).then(take)
 }
 

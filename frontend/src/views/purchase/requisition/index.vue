@@ -39,20 +39,20 @@
           <strong>{{ dailyEntries.length }}<small>项</small></strong>
           <i>{{ isEmployee ? '查看本部门记录' : '查看申报总表' }}</i>
         </button>
-        <button type="button" @click="go(isAdmin ? 'purchase-requisition-review' : 'purchase-requisition-sheet')">
+        <button type="button" @click="openPending">
           <span>{{ isAdmin ? '等待审核' : '待审核' }}</span>
           <strong>{{ myPending }}<small>项</small></strong>
-          <i>点开查看进度</i>
+          <i>常规 {{ pendingCount }} · 紧急 {{ emergencyPendingCount }}</i>
         </button>
         <button type="button" @click="go(isEmployee ? 'purchase-requisition-losses' : 'purchase-requisition-trace')">
           <span>贵重食材</span>
-          <strong>{{ data?.preciousItems.length ?? 0 }}<small>种</small></strong>
-          <i>{{ isEmployee ? '登记报损' : '查看追溯' }}</i>
+          <strong>{{ preciousNames.size }}<small>种</small></strong>
+          <i>{{ isEmployee ? '登记使用或报损' : '查看追溯' }}</i>
         </button>
-        <button type="button" class="alert" @click="go('purchase-requisition-losses')">
-          <span>报损记录</span>
+        <button v-if="!isBuyer" type="button" class="alert" @click="go('purchase-requisition-losses')">
+          <span>使用与报损记录</span>
           <strong>{{ visibleLosses.length }}<small>条</small></strong>
-          <i>查看报损明细</i>
+          <i>查看登记明细</i>
         </button>
       </div>
       <div class="split">
@@ -81,11 +81,11 @@
           <div class="panel-head">
             <div>
               <h2>需要处理</h2>
-              <p>{{ isAdmin ? '审核与报损待办' : isEmployee ? '申报与食材报损' : '采购准备' }}</p>
+              <p>{{ isAdmin ? '审核与食材登记' : isEmployee ? '申报与食材登记' : '采购准备' }}</p>
             </div>
           </div>
           <button v-if="isAdmin" class="task" type="button" @click="go('purchase-requisition-review')">
-            <b>{{ pendingCount }} 项待审核</b>
+            <b>{{ pendingCount }} 项常规待审核</b>
             <span>按当前日期集中通过或退回</span>
           </button>
           <button v-if="isEmployee && myReturned" class="task danger" type="button" @click="go('purchase-requisition-sheet')">
@@ -93,11 +93,11 @@
             <span>查看退回原因并重新提交</span>
           </button>
           <button v-if="isEmployee" class="task" type="button" @click="go('purchase-requisition-losses')">
-            <b>登记贵重食材报损</b>
-            <span>记录数量、原因和报损员工</span>
+            <b>贵重食材登记</b>
+            <span>登记正常使用或报损，记录数量与用途</span>
           </button>
-          <button v-if="emergencyPendingCount" class="task urgent-task" type="button" @click="go('purchase-requisition-emergency')">
-            <b>紧急审批中 {{ emergencyPendingCount }} 项</b>
+          <button v-if="emergencyPendingCount" class="task urgent-task" type="button" @click="openUrgentPending">
+            <b>{{ isBuyer ? '紧急待复核' : '紧急审批中' }} {{ emergencyPendingCount }} 项</b>
             <span>查看截止后食材的审批节点、意见和抄送</span>
           </button>
           <button v-if="isBuyer" class="task" type="button" @click="go('purchase-requisition-sheet')">
@@ -163,7 +163,7 @@
                   </el-select>
                 </label>
                 <label>申购数量
-                  <el-input v-model="quantityInput" placeholder="例如 3 或 三" />
+                  <el-input v-model="quantityInput" placeholder="例如 3 或 -2（减量）" />
                 </label>
                 <label>单位
                   <el-input v-model="unitInput" maxlength="32" placeholder="例如 斤、个、份" />
@@ -172,7 +172,7 @@
                   <el-input v-model="noteInput" type="textarea" maxlength="500" :rows="2" placeholder="品种、品牌或加工要求" />
                 </label>
               </div>
-              <el-button type="primary" :disabled="!selectedMaterial || !(quantity(quantityInput) > 0) || submitting"
+              <el-button type="primary" :disabled="!selectedMaterial || !validRequisitionQuantity(quantity(quantityInput)) || submitting"
                 @click="editDraft ? resubmitReturned() : addDraft()">{{ editDraft ? '修改并重新提交' : '加入申报清单' }}</el-button>
             </div>
             <div v-if="drafts.length" class="drafts">
@@ -188,12 +188,24 @@
                 <div>
                   <div v-if="draft.editing" class="draft-fields">
                     <el-input v-model="draft.material.itemName" aria-label="食材名称" maxlength="128" placeholder="品名" />
-                    <el-input-number v-model="draft.quantity" aria-label="申购数量" :controls="false" :min="0.001" :precision="3" />
+                    <el-input-number v-model="draft.quantity" aria-label="申购数量" :controls="false"  :precision="3" />
                     <el-input v-model="draft.material.unit" aria-label="单位" maxlength="32" placeholder="单位" />
                   </div>
                   <b v-else>{{ draft.material.itemName }}</b>
                   <small>{{ draft.material.category }} · {{ draft.quantity }} {{ draft.material.unit }}</small>
                   <small>备注：{{ draft.note || '—' }}</small>
+                  <div v-if="needsNameConfirmation(draft.material.itemName, catalog, draft.confirmedName)" class="name-check">
+                    <p>目录中未找到“{{ draft.material.itemName }}”，请核对品名。你是否想填写：</p>
+                    <div class="name-options">
+                      <el-button v-for="(candidate, candidateIndex) in materialSuggestions(draft.material.itemName, catalog)"
+                        :key="candidateIndex" size="small" @click="correctDraft(draft, candidate)">
+                        {{ candidate.itemName }} · {{ candidate.category }}（保留 {{ draft.material.unit }}）
+                      </el-button>
+                      <el-button size="small" @click="draft.editing = true">手动修改</el-button>
+                      <el-button size="small" @click="draft.confirmedName = draft.material.itemName">确认使用原品名</el-button>
+                    </div>
+                    <small>候选仅供参考；数量和单位不会自动修改。新品名可核对后保留。</small>
+                  </div>
                 </div>
                 <el-button link type="primary" @click="draft.editing = !draft.editing">{{ draft.editing ? '完成' : '修改' }}</el-button>
                 <el-button link type="danger" @click="drafts.splice(index, 1)">移除</el-button>
@@ -293,6 +305,10 @@
         <span>{{ dailyViewEntries.length }} 项</span>
       </div>
       <div class="banner">酒店餐饮原材料请配单 · {{ dateFilter }} · 结存为模拟值</div>
+      <section v-if="adjustedItems.length" class="panel pad">
+        <b>已审核减量与采购净量</b>
+        <p v-for="item in adjustedItems" :key="item.key">{{ item.department }} · {{ item.name }} · 减少 {{ item.reduction }} {{ item.unit }} · 净申购 {{ item.net }} {{ item.unit }}</p>
+      </section>
       <div v-if="isEmployee" class="mobile-records">
         <article v-for="entry in dailyViewEntries" :key="entry.id" class="panel pad">
           <div class="panel-head">
@@ -352,53 +368,28 @@
       <div class="heading">
         <div>
           <p class="eyebrow">{{ dateFilter }} · 每条记录保留部门和申报人</p>
-          <h1>贵重食材报损</h1>
-          <p>{{ isEmployee ? '本部门员工可以登记贵重食材报损，记录会同步到管理端' : '管理端集中查看全部部门报损，采购端不返回报损明细' }}</p>
+          <h1>贵重食材登记</h1>
+          <p>{{ isEmployee ? '登记本部门的正常使用和报损，管理端可查看记录' : '查看各部门正常使用与报损登记' }}</p>
         </div>
-        <el-button v-if="isEmployee" type="primary" @click="lossDialog = true">登记报损</el-button>
+        <el-button v-if="isEmployee" type="primary" @click="lossDialog = true">登记使用或报损</el-button>
       </div>
       <section class="panel">
         <article v-for="loss in visibleLosses" :key="loss.id" class="loss">
           <div>
             <b>{{ loss.itemName }} · {{ loss.department }}</b>
+            <el-tag size="small" :type="loss.recordType === 'USAGE' ? 'success' : 'warning'">{{ loss.recordType === 'USAGE' ? '正常使用' : '报损' }}</el-tag>
+            <el-tag v-if="loss.demo" size="small" type="info">演示</el-tag>
             <p>{{ loss.person }} · {{ formatTime(loss.createdAt) }}</p>
             <small>{{ loss.reason }}</small>
           </div>
           <strong>−{{ loss.quantity }} {{ loss.unit }}</strong>
         </article>
-        <el-empty v-if="!visibleLosses.length" description="暂无贵重食材报损记录" />
+        <el-empty v-if="!visibleLosses.length" description="暂无贵重食材登记记录" />
       </section>
     </template>
     <template v-else-if="view === 'trace'">
       <el-empty v-if="isEmployee" description="贵重食材追溯供管理和采购查看" />
-      <template v-else>
-        <div class="heading">
-          <div>
-            <p class="eyebrow">到货与正常使用由对应模块提供数据</p>
-            <h1>贵重食材追溯</h1>
-            <p>本页接收实际到货和正常使用流水，与本系统报损合并后才能计算推算余额，不替代实物盘点</p>
-          </div>
-          <span class="chip">上游接口：待联调</span>
-        </div>
-        <div class="trace">
-          <article class="panel pad">
-            <b>采购到货</b>
-            <p>接口预留：品名、实收数量、单位、日期、来源单据</p>
-            <small>由送货入库模块推送</small>
-          </article>
-          <article class="panel pad">
-            <b>部门正常使用</b>
-            <p>接口预留：物料、部门、员工、数量、单位和业务时间</p>
-            <small>由领用使用模块推送</small>
-          </article>
-          <article class="panel pad">
-            <b>本系统员工报损</b>
-            <p>当前已有 {{ data?.losses.length ?? 0 }} 条报损流水，并保留部门、员工、数量、原因</p>
-            <small>管理端可在报损页面查看全部记录</small>
-          </article>
-        </div>
-        <p class="trace-note">接口数据接入后，系统按入库减正常使用再减报损计算账面余额，并把上游单据保存在关联流水中，任何尚未提供的到货、正常使用或实盘数据，这里都不会编造数字</p>
-      </template>
+      <PreciousTrace v-else-if="isAdmin || isBuyer" :date="dateFilter" :revision="data?.updatedAt" />
     </template>
     <el-dialog v-model="returnOpen" title="退回这项申报" width="min(480px, 94vw)">
       <p v-if="returnTarget" class="dialog-context">{{ returnTarget.department }} · {{ returnTarget.person }} · {{ returnTarget.itemName }} · {{ returnTarget.quantity }} {{ returnTarget.unit }}</p>
@@ -408,29 +399,40 @@
         <el-button type="danger" :disabled="!returnReason.trim() || actionBusy" @click="confirmReturn">退回并通知申报人</el-button>
       </template>
     </el-dialog>
-    <el-dialog v-model="lossDialog" title="登记贵重食材报损" width="min(480px, 94vw)">
+    <el-dialog v-model="lossDialog" title="贵重食材登记" width="min(480px, 94vw)">
       <p class="dialog-context">记录员工身份、部门、时间、数量和原因</p>
       <el-form label-position="top">
-        <el-form-item label="贵重食材">
-          <el-select v-model="lossForm.itemName" placeholder="请选择贵重食材" style="width: 100%">
-            <el-option v-for="name in data?.preciousItems ?? []" :key="name" :label="name" :value="name" />
+        <el-form-item label="登记类型">
+          <el-radio-group v-model="lossForm.recordType">
+            <el-radio-button value="USAGE">正常使用</el-radio-button>
+            <el-radio-button value="LOSS">报损</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="品名">
+          <el-select v-model="registrationName" filterable placeholder="请选择食材品名" @change="chooseRegistrationName">
+            <el-option v-for="name in preciousNames.keys()" :key="name" :label="name" :value="name" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="registrationVariants.some(item => item.spec)" label="规格">
+          <el-select v-model="lossForm.itemName" placeholder="请选择规格">
+            <el-option v-for="item in registrationVariants" :key="item.exact" :label="item.spec || '通用'" :value="item.exact" />
           </el-select>
         </el-form-item>
         <div class="grid">
-          <el-form-item label="报损数量">
+          <el-form-item label="数量">
             <el-input v-model="lossForm.quantity" type="number" placeholder="数量" />
           </el-form-item>
           <el-form-item label="单位">
             <el-input v-model="lossForm.unit" placeholder="kg、斤、只" />
           </el-form-item>
         </div>
-        <el-form-item label="报损原因">
-          <el-input v-model="lossForm.reason" type="textarea" :rows="3" placeholder="如：加工损耗、食材变质、操作损坏" />
+        <el-form-item :label="lossForm.recordType === 'USAGE' ? '使用用途' : '报损原因'">
+          <el-input v-model="lossForm.reason" type="textarea" :rows="3" :placeholder="lossForm.recordType === 'USAGE' ? '例如 晚餐冷盘备餐' : '例如 切配修整损耗'" />
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="lossDialog = false">取消</el-button>
-        <el-button type="primary" :disabled="!canSubmitLoss || actionBusy" @click="submitLoss">提交报损</el-button>
+        <el-button type="primary" :disabled="!canSubmitLoss || actionBusy" @click="submitLoss">提交登记</el-button>
       </template>
     </el-dialog>
     <el-dialog v-model="cutoffDialog" title="设置每日常规收集截止时间" width="min(440px, 94vw)">
@@ -448,7 +450,7 @@
 </template>
 <script setup lang="ts">
 import { subscribeKitchen } from '@/api/kitchenEvents' 
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -465,18 +467,21 @@ import {
   type KitchenRequisition,
   type KitchenStatus,
 } from '@/api/purchase'
-import { quantity, parseOrder } from '@/utils/quantity'
+import { quantity, parseOrder, validRequisitionQuantity } from '@/utils/quantity'
+import { materialSuggestions, needsNameConfirmation } from '@/utils/materialMatch'
+import PreciousTrace from './PreciousTrace.vue'
 import { useLocalSpeech } from '@/utils/localSpeech'
 import { useSpeech } from '@/utils/speech'
 type Material = Pick<CatalogItem, 'itemName' | 'category' | 'unit'>
-type Draft = { editing?: boolean; id: string; material: Material; quantity: number; note: string }
+type Draft = { editing?: boolean; confirmedName?: string; id: string; material: Material; quantity: number; note: string }
 const route = useRoute()
 const router = useRouter()
 const data = ref<KitchenBoard | null>(null)
 const loading = ref(false)
-const dateFilter = ref(localDate())
+const initialDate = route.query.date
+const dateFilter = ref(typeof initialDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : localDate())
 const departmentFilter = ref('全部部门')
-const statusFilter = ref<'all' | KitchenStatus>('all')
+const statusFilter = ref<'all' | KitchenStatus>(route.query.status === 'emergency_pending' ? 'emergency_pending' : 'all')
 const catalog = ref<CatalogItem[]>([])
 const unitInput = ref('斤')
 const sheetQuery = ref('')
@@ -496,7 +501,25 @@ const returnOpen = ref(false)
 const returnTarget = ref<KitchenRequisition | null>(null)
 const returnReason = ref('')
 const lossDialog = ref(false)
-const lossForm = reactive({ itemName: '', quantity: '', unit: 'kg', reason: '' })
+const lossForm = reactive({ recordType: 'USAGE' as 'USAGE' | 'LOSS', itemName: '', quantity: '', unit: 'kg', reason: '' })
+const registrationName = ref('')
+const preciousNames = computed(() => {
+  const names = new Map<string, { exact: string; spec: string }[]>()
+  for (const exact of data.value?.preciousItems ?? []) {
+    const match = exact.match(/^(\d+(?:\.\d+)?\s*头)\s*(鲍鱼)$/)
+    const name = match?.[2] ?? exact
+    const items = names.get(name) ?? []
+    items.push({ exact, spec: match?.[1] ?? '' })
+    names.set(name, items)
+  }
+  return names
+})
+const registrationVariants = computed(() => preciousNames.value.get(registrationName.value) ?? [])
+function chooseRegistrationName() {
+  const variants = registrationVariants.value
+  lossForm.itemName = variants.length === 1 ? variants[0].exact : ''
+  lossForm.unit = registrationName.value === '鲍鱼' ? '个' : '公斤'
+}
 const emergencyReason = ref('')
 const cutoffDialog = ref(false)
 const cutoffDraft = ref('')
@@ -537,9 +560,8 @@ const selectedMaterial = computed(() => {
   return itemName && category && unit ? { itemName, category, unit } : null
 })
 function suggestMaterials(query: string, done: (items: object[]) => void) {
-  const key = query.trim().toLowerCase()
-  done(catalog.value.filter(m => m.itemName.toLowerCase().includes(key))
-    .slice(0, 60).map(m => ({ ...m, value: m.itemName })))
+  const matches = query.trim() ? materialSuggestions(query, catalog.value, 60) : catalog.value.slice(0, 60)
+  done(matches.map(m => ({ ...m, value: m.itemName })))
 }
 function chooseMaterial(item: Record<string, any>) {
   selectedCategory.value = item.category
@@ -571,17 +593,53 @@ const dailyViewEntries = computed(() => dailyEntries.value.filter(item =>
   (!sheetCategory.value || item.category === sheetCategory.value) &&
   [item.itemName, item.person].some(value => value.toLowerCase().includes(sheetQuery.value.trim().toLowerCase()))
 ).sort(byTime))
+const adjustedItems = computed(() => {
+  const grouped = new Map<string, { key: string; department: string; name: string; unit: string; net: number; reduction: number }>()
+  for (const row of dailyViewEntries.value) {
+    if (row.status !== 'approved') continue
+    const key = JSON.stringify([row.department, row.itemName, row.unit])
+    const group = grouped.get(key) ?? { key, department: row.department, name: row.itemName, unit: row.unit, net: 0, reduction: 0 }
+    const quantityInThousandths = Math.round(row.quantity * 1000)
+    group.net += quantityInThousandths
+    if (quantityInThousandths < 0) group.reduction -= quantityInThousandths
+    grouped.set(key, group)
+  }
+  return [...grouped.values()].filter(group => group.reduction > 0)
+    .map(group => ({ ...group, net: group.net / 1000, reduction: group.reduction / 1000 }))
+})
 const reviewEntries = computed(() => dailyEntries.value.filter((item) => item.status !== 'approved'
   && item.status !== 'emergency_pending'
   && (departmentFilter.value === '全部部门' || item.department === departmentFilter.value)).sort(byTime))
 const reviewPending = computed(() => reviewEntries.value.filter((item) => item.status === 'pending'))
 const pendingCount = computed(() => dailyEntries.value.filter((item) => item.status === 'pending').length)
 const approvedCount = computed(() => dailyEntries.value.filter((item) => item.status === 'approved').length)
-const myPending = computed(() => dailyEntries.value.filter((item) => item.status === 'pending').length)
+const myPending = computed(() => pendingCount.value + emergencyPendingCount.value)
 const myReturned = computed(() => dailyEntries.value.filter((item) => item.status === 'returned').length)
-const emergencyPendingCount = computed(() => dailyEntries.value.filter((item) => item.status === 'emergency_pending').length)
+const emergencyPendingCount = computed(() => data.value?.urgentPendingByDate?.[dateFilter.value] ?? 0)
+function openUrgentPending() {
+  if (isEmployee.value) {
+    void router.push({ name: 'purchase-requisition-sheet', query: { date: dateFilter.value, status: 'emergency_pending' } })
+  } else {
+    void router.push({ name: 'purchase-requisition-emergency', query: { date: dateFilter.value } })
+  }
+}
+function openPending() {
+  if (isBuyer.value || (!pendingCount.value && emergencyPendingCount.value)) {
+    openUrgentPending()
+  } else if (isAdmin.value) {
+    go('purchase-requisition-review')
+  } else {
+    go('purchase-requisition-sheet')
+  }
+}
+watch(() => [view.value, route.query.date, route.query.status], () => {
+  if (view.value !== 'sheet') return
+  const date = route.query.date
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) dateFilter.value = date
+  if (route.query.status === 'emergency_pending') void nextTick(() => { statusFilter.value = 'emergency_pending' })
+}, { immediate: false })
 const visibleLosses = computed(() => (data.value?.losses ?? []).filter((loss) => !isEmployee.value || loss.department === department.value))
-const overviewText = computed(() => isAdmin.value ? '全店申报集中展示，批量通过当前筛选内的正常项目，异常项目单独退回' : isBuyer.value ? '查看已审核项目，按日期导出各部门采购申报' : '填写本部门申报，跟进审核结果，也可以登记贵重食材报损')
+const overviewText = computed(() => isAdmin.value ? '全店申报集中展示，批量通过当前筛选内的正常项目，异常项目单独退回' : isBuyer.value ? '查看已审核项目，按日期导出各部门采购申报' : '填写本部门申报，跟进审核结果，也可以登记贵重食材使用和报损')
 const lastUpdatedText = computed(() => data.value ? `数据更新于 ${formatTime(data.value.updatedAt)}` : '正在连接')
 const canSubmitLoss = computed(() => !!lossForm.itemName && Number(lossForm.quantity) > 0 && !!lossForm.unit.trim() && !!lossForm.reason.trim())
 function localDate() {
@@ -629,11 +687,11 @@ async function refresh(silent = false) {
     if (silent && data.value && board.role === 'employee') {
       const prior = new Map(data.value.requisitions.map(item => [item.id, item.status]))
       const updates = board.requisitions.filter(item => item.accountId === board.currentAccount.id &&
-        prior.get(item.id) === 'pending' && item.status !== 'pending')
+        ['pending', 'emergency_pending'].includes(prior.get(item.id) ?? '') && ['approved', 'returned'].includes(item.status))
       if (updates.length) ElMessage.info(`有 ${updates.length} 项申报已处理，请查看申报记录`)
     }
-    if (silent && data.value && board.role === 'admin' && board.losses.length > data.value.losses.length) {
-      ElMessage.warning('收到新的贵重食材报损，请查看报损记录')
+    if (silent && data.value && board.role === 'admin' && board.losses.filter(item => item.recordType === 'LOSS').length > data.value.losses.filter(item => item.recordType === 'LOSS').length) {
+      ElMessage.warning('收到新的贵重食材报损，请查看使用与报损记录')
     }
     data.value = board
     boardReceivedAt.value = Date.now()
@@ -678,8 +736,13 @@ function openNew() {
   router.push({ name: 'purchase-requisition-edit' })
 }
 let draftSequence = 0
+function correctDraft(draft: Draft, material: Material) {
+  draft.material = { ...draft.material, itemName: material.itemName, category: material.category }
+  draft.confirmedName = material.itemName
+  draft.editing = false
+}
 function addDraft() {
-  if (!selectedMaterial.value || quantity(quantityInput.value) <= 0) return
+  if (!selectedMaterial.value || !validRequisitionQuantity(quantity(quantityInput.value))) return
   drafts.value.push({ id: String(++draftSequence), material: selectedMaterial.value, quantity: quantity(quantityInput.value), note: noteInput.value.trim() })
   unitInput.value = '斤'
   selectedCategory.value = '其他'
@@ -730,9 +793,11 @@ async function submitDrafts() {
     }).catch(() => false)
     if (!proceed) return
   }
-  if (drafts.value.some(d => !d.material.itemName.trim() || !d.material.unit.trim() || !(d.quantity > 0))) {
+  if (drafts.value.some(d => !d.material.itemName.trim() || !d.material.unit.trim() || !validRequisitionQuantity(d.quantity))) {
     return ElMessage.warning('请补全清单中的品名、数量和单位')
   }
+  const unchecked = drafts.value.find(d => needsNameConfirmation(d.material.itemName, catalog.value, d.confirmedName))
+  if (unchecked) return ElMessage.warning(`请先核对“${unchecked.material.itemName}”：选择候选、手动修改或确认使用原品名`)
   const urgent = cutoffPassed.value
   const urgentReason = emergencyReason.value.trim()
   if (urgent && !urgentReason) return ElMessage.warning('已过常规收集截止时间，请填写紧急原因')
@@ -784,7 +849,7 @@ function applyEdit(id: string) {
   noteInput.value = item.note
 }
 async function resubmitReturned() {
-  if (!editDraft.value || !selectedMaterial.value) return
+  if (!editDraft.value || !selectedMaterial.value || !validRequisitionQuantity(quantity(quantityInput.value))) return
   const urgent = cutoffPassed.value
   const urgentReason = emergencyReason.value.trim()
   if (urgent && !urgentReason) return ElMessage.warning('已过常规收集截止时间，请填写紧急原因')
@@ -859,14 +924,16 @@ async function submitLoss() {
   actionBusy.value = true
   try {
     data.value = await submitKitchenLoss({
+      recordType: lossForm.recordType,
       itemName: lossForm.itemName,
       quantity: Number(lossForm.quantity),
       unit: lossForm.unit.trim(),
       reason: lossForm.reason.trim(),
     })
     lossDialog.value = false
-    Object.assign(lossForm, { itemName: '', quantity: '', unit: 'kg', reason: '' })
-    ElMessage.success('报损已登记，管理端会看到这条记录')
+    registrationName.value = ''
+    Object.assign(lossForm, { recordType: 'USAGE', itemName: '', quantity: '', unit: 'kg', reason: '' })
+    ElMessage.success('贵重食材已登记')
     router.push({ name: 'purchase-requisition-losses' })
   } catch {
     /* 拦截器已提示 */
@@ -912,7 +979,7 @@ function exportWorkbook() {
   }
   const escapeXml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;')
   const sheets = Object.entries(sheetNames).filter(([dept]) => departmentFilter.value === '全部部门' || dept === departmentFilter.value).map(([dept, name]) => {
-    const rows = [headers, ...eligible.filter((item) => item.department === dept).sort(byTime).map((item, index) => [index + 1, item.category, item.itemName, balance(item), item.unit, item.quantity, item.emergency ? `【紧急审批】${item.note ? ' ' + item.note : ''}` : item.note, item.person, item.recvUnit ?? '', item.recvQty ?? '', item.unitPrice ?? '', item.amount ?? ''])]
+    const rows = [headers, ...eligible.filter((item) => item.department === dept).sort(byTime).map((item, index) => [index + 1, item.category, item.itemName, balance(item), item.unit, item.quantity, [item.emergency ? '【紧急审批】' : '', item.quantity < 0 ? '【减量】' : '', item.note].filter(Boolean).join(' '), item.person, item.recvUnit ?? '', item.recvQty ?? '', item.unitPrice ?? '', item.amount ?? ''])]
     const tableRows = rows.map((row) => `<Row>${row.map((value) => `<Cell><Data ss:Type="${typeof value === 'number' ? 'Number' : 'String'}">${escapeXml(value)}</Data></Cell>`).join('')}</Row>`).join('')
     return `<Worksheet ss:Name="${escapeXml(name)}"><Table>${tableRows}</Table></Worksheet>`
   }).join('')
@@ -955,6 +1022,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .draft-fields { display: grid; gap: 6px; grid-template-columns: minmax(90px, 1fr) 86px 70px; }
 .draft-fields .el-input-number { width: 100%; }
+.name-check { margin-top: 10px; padding: 10px; border-radius: 8px; background: #fff8e8; overflow-wrap: anywhere; }
+.name-check p { margin: 0 0 8px; font-size: 13px; color: #805a22; }
+.name-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.name-options :deep(.el-button) { margin-left: 0; height: auto; min-height: 36px; white-space: normal; }
 @media (max-width: 760px) { .draft-fields { grid-template-columns: 1fr; } }
 .filters.sheet-filters { flex-wrap: wrap; justify-content: flex-start; background: white; padding: 14px; border-radius: 10px; border: 1px solid #dde4eb; }
 .sheet-filters span { margin-left: auto; }

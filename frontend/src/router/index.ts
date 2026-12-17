@@ -51,7 +51,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'purchase/requisition/losses',
         name: 'purchase-requisition-losses',
-        meta: { title: '报损记录', module: 'purchase', view: 'losses' },
+        meta: { title: '贵重食材登记', module: 'purchase', view: 'losses' },
         component: () => import('@/views/purchase/requisition/index.vue'),
       },
       {

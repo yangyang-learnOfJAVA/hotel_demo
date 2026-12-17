@@ -15,6 +15,7 @@ class KitchenBoard {
     private List<String> departments = new ArrayList<>();
     private List<String> categories = new ArrayList<>();
     private List<KitchenRequisition> requisitions = new ArrayList<>();
+    private java.util.Map<String, Integer> urgentPendingByDate = java.util.Map.of();
     private List<KitchenLoss> losses = new ArrayList<>();
     private List<String> preciousItems = new ArrayList<>();
     private CollectionWindow collection;
@@ -81,6 +82,8 @@ class HistoryAction {
 
 @Data
 class KitchenLoss {
+    private String recordType;
+    private boolean demo;
     private String id;
     private String itemName;
     private String department;
@@ -143,6 +146,7 @@ class ResubmitRequest extends LineRequest {
 
 @Data
 class LossRequest {
+    private String recordType;
     private String itemName;
     private BigDecimal quantity;
     private String unit;

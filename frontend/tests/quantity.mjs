@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { parseOrder } from '../src/utils/quantity.ts'
+import { parseOrder, quantity } from '../src/utils/quantity.ts'
 const expected = [
   { itemName: '大鲈鱼', quantity: 5, unit: '斤' },
   { itemName: '小白菜', quantity: 3, unit: '斤' },
@@ -15,3 +15,11 @@ assert.deepEqual(parseOrder('三文鱼十二斤，10头鲍鱼六个，半斤金�
 ])
 assert.deepEqual(parseOrder('白菜两斤，黄瓜').failures,['黄瓜'])
 assert.deepEqual(parseOrder('五斤三斤白菜').items,[])
+
+assert.equal(quantity('－2'), -2)
+assert.equal(quantity('负两'), -2)
+assert.ok(Number.isNaN(quantity('--2')))
+for (const input of ['白菜-2斤', '白菜减两斤', '减少两斤白菜', '负两斤白菜']) {
+  assert.deepEqual(parseOrder(input).items, [{ itemName: '白菜', quantity: -2, unit: '斤' }], input)
+}
+assert.deepEqual(parseOrder('白菜0斤').items, [])

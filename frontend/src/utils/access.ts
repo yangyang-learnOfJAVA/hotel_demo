@@ -18,7 +18,7 @@ export function navigation(user: UserInfo | null) {
     [admin, 'requisition/review', '申报审核'],
     [admin || buyer || kitchen, 'requisition/sheet', kitchen ? '申报记录' : '申报总表'],
     [admin || buyer || kitchen || warehouse, 'emergency', '紧急审批'],
-    [admin || kitchen, 'requisition/losses', '报损记录'],
+    [admin || kitchen, 'requisition/losses', '贵重食材登记'],
     [admin || buyer, 'requisition/trace', '贵重追溯'],
     [admin || buyer, 'delivery', '送货单'],
     [admin || buyer, 'allocation', '分给厨房'],

@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -94,7 +95,7 @@ public class KitchenRequisitionService {
         return page;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KitchenBoard submit(SubmitRequest request) {
         Actor actor = actor();
         if (!"employee".equals(actor.role()) || actor.department() == null || request == null || request.getItems() == null) {
@@ -114,6 +115,7 @@ public class KitchenRequisitionService {
             throw bad("紧急原因请控制在 500 字以内");
         }
         String at = now.format(STAMP);
+        lockStation(actor.department());
         List<String> entryIds = new ArrayList<>();
         for (LineRequest raw : request.getItems()) {
             if (raw == null) {
@@ -127,6 +129,7 @@ public class KitchenRequisitionService {
             if (note.length() > 500) {
                 throw bad("备注请控制在 500 字以内");
             }
+            checkReduction(date, actor.department(), itemName, text(raw.getUnit()), raw.getQuantity());
             String id = UUID.randomUUID().toString();
             HistoryAction history = action(emergency ? "提交紧急申报" : "提交申报", actor.name(), at,
                     emergency ? "紧急原因：" + emergencyReason : null);
@@ -190,11 +193,12 @@ public class KitchenRequisitionService {
         return board(actor);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public KitchenBoard resubmit(ResubmitRequest request) {
         Actor actor = actor();
         KitchenRequisition item = request == null ? null : findEntry(request.getId());
-        if (!"employee".equals(actor.role()) || item == null || !actor.id().toString().equals(item.getAccountId()) || !"returned".equals(item.getStatus())) {
+        if (!"employee".equals(actor.role()) || item == null || !java.util.Objects.equals(actor.department(), item.getDepartment())
+                || !actor.id().toString().equals(item.getAccountId()) || !"returned".equals(item.getStatus())) {
             throw deny("只能修改本人被退回的申报");
         }
         String itemName = text(request.getItemName());
@@ -206,6 +210,8 @@ public class KitchenRequisitionService {
             throw bad("备注请控制在 500 字以内");
         }
         LocalDate date = parseDate(item.getDate());
+        lockStation(actor.department());
+        checkReduction(date, actor.department(), itemName, text(request.getUnit()), request.getQuantity());
         LocalDateTime now = LocalDateTime.now(ZONE);
         boolean emergency = afterCutoff(date, now);
         String emergencyReason = text(request.getEmergencyReason());
@@ -218,7 +224,7 @@ public class KitchenRequisitionService {
         String at = now.format(STAMP);
         item.getHistory().add(action(emergency ? "修改后重新提交（紧急审批）" : "修改后重新提交",
                 actor.name(), at, emergency ? "紧急原因：" + emergencyReason : null));
-        jdbc.update("""
+        int updated = jdbc.update("""
                         UPDATE pur_req_entry
                         SET item_number = ?, source_row = ?, category_name = ?, item_name = ?, unit = ?, quantity = ?,
                             note = ?, status = 'pending', submitted_at = ?, history_json = ?,
@@ -228,6 +234,7 @@ public class KitchenRequisitionService {
                 null, null, text(request.getCategory()), itemName, text(request.getUnit()),
                 request.getQuantity(), note, Timestamp.valueOf(LocalDateTime.parse(at)),
                 writeHistory(item.getHistory()), item.getId(), actor.id());
+        if (updated != 1) throw bad("申报状态已变化，请刷新后重试");
         if (emergency) {
             startEmergencyFlow(List.of(item.getId()), date, actor, emergencyReason, at);
         }
@@ -239,15 +246,18 @@ public class KitchenRequisitionService {
     public KitchenBoard loss(LossRequest request) {
         Actor actor = actor();
         if (!"employee".equals(actor.role()) || actor.department() == null) {
-            throw deny("当前账号不能登记报损");
+            throw deny("当前账号不能登记贵重食材");
         }
         String itemName = request == null ? "" : text(request.getItemName());
         BigDecimal quantity = request == null ? null : request.getQuantity();
         String unit = request == null ? "" : text(request.getUnit());
         String reason = request == null ? "" : text(request.getReason());
+        String recordType = request == null || request.getRecordType() == null ? "LOSS" : request.getRecordType();
+        if (!List.of("LOSS", "USAGE").contains(recordType)) throw bad("请选择正常使用或报损");
         Integer precious = jdbc.queryForObject("SELECT COUNT(*) FROM pur_precious_name WHERE item_name = ?", Integer.class, itemName);
         boolean allowed = precious != null && precious > 0
                 && quantity != null && quantity.signum() > 0 && quantity.compareTo(new BigDecimal("1000000")) <= 0
+                && quantity.stripTrailingZeros().scale() <= 3
                 && !unit.isEmpty() && unit.length() <= 24
                 && !reason.isEmpty() && reason.length() <= 500;
         if (!allowed) {
@@ -256,11 +266,11 @@ public class KitchenRequisitionService {
         String at = nowText();
         jdbc.update("""
                         INSERT INTO pur_food_loss
-                        (id, item_name, station_name, person_name, account_id, quantity, unit, reason, created_at)
-                        VALUES (?,?,?,?,?,?,?,?,?)
+                        (id, item_name, station_name, person_name, account_id, quantity, unit, reason, created_at, record_type)
+                        VALUES (?,?,?,?,?,?,?,?,?,?)
                         """,
                 UUID.randomUUID().toString(), itemName, actor.department(), actor.name(), actor.id(), quantity, unit, reason,
-                Timestamp.valueOf(LocalDateTime.parse(at)));
+                Timestamp.valueOf(LocalDateTime.parse(at)), recordType);
         bump();
         return board(actor);
     }
@@ -330,9 +340,28 @@ public class KitchenRequisitionService {
         attachEmergencyInfo(entries);
         board.setRequisitions(entries);
         board.setLosses(loadLosses(actor));
+        board.setUrgentPendingByDate(urgentPending(actor));
         board.setUpdatedAt(updatedAt());
         board.setCollection(collectionWindow());
         return board;
+    }
+
+    private java.util.Map<String, Integer> urgentPending(Actor actor) {
+        String scope = switch (actor.role()) {
+            case "employee" -> " AND e.station_name = ?";
+            case "buyer" -> " AND s.approver_role = 'BUYER' AND s.status = 'pending'";
+            default -> "";
+        };
+        var counts = new java.util.LinkedHashMap<String, Integer>();
+        jdbc.query("""
+                SELECT e.biz_date, COUNT(*) AS pending_count FROM pur_req_entry e
+                JOIN pur_emergency_flow f ON f.id=e.emergency_flow_id AND f.status='pending'
+                JOIN pur_emergency_step s ON s.flow_id=f.id AND s.step_no=f.current_step
+                WHERE e.deleted=0 AND e.status='emergency_pending'
+                """ + scope + " GROUP BY e.biz_date", (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                counts.put(rs.getString("biz_date"), rs.getInt("pending_count")),
+                "employee".equals(actor.role()) ? new Object[]{actor.department()} : new Object[0]);
+        return counts;
     }
 
     private List<KitchenRequisition> loadRequisitions(Actor actor) {
@@ -490,6 +519,27 @@ public class KitchenRequisitionService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
+    private void lockStation(String station) {
+        jdbc.query("SELECT id FROM sys_station WHERE station_name=? AND deleted=0 AND status=1 FOR UPDATE",
+                (rs, row) -> rs.getLong(1), station);
+    }
+
+    private void checkReduction(LocalDate date, String station, String item, String unit, BigDecimal quantity) {
+        if (quantity.signum() > 0) return;
+        BigDecimal available = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(CASE
+                    WHEN quantity>0 THEN GREATEST(quantity-COALESCE(recv_qty,0),0)
+                    ELSE quantity END),0)
+                FROM pur_req_entry
+                WHERE deleted=0 AND biz_date=? AND station_name=? AND item_name=? AND unit=?
+                  AND (status='approved' OR (quantity<0 AND status IN ('pending','emergency_pending')))
+                """, BigDecimal.class, date, station, item, unit);
+        if (available == null || quantity.negate().compareTo(available) > 0) {
+            throw bad("减量不能超过本部门同日同品名、同单位的已通过未实收数量，当前可减 "
+                    + (available == null ? "0" : available.max(BigDecimal.ZERO).stripTrailingZeros().toPlainString()) + " " + unit);
+        }
+    }
+
     private boolean validItem(LineRequest line, String name) {
         String category = text(line.getCategory());
         String unit = text(line.getUnit());
@@ -497,8 +547,8 @@ public class KitchenRequisitionService {
         return !name.isBlank() && name.length() <= 128
                 && !category.isBlank() && category.length() <= 64
                 && !unit.isBlank() && unit.length() <= 32
-                && quantity != null && quantity.signum() > 0
-                && quantity.stripTrailingZeros().scale() <= 3 && quantity.precision() - quantity.scale() <= 15;
+                && quantity != null && quantity.signum() != 0
+                && quantity.stripTrailingZeros().scale() <= 3 && (long) quantity.precision() - quantity.scale() <= 15;
     }
 
     private String catalogDepartment(Actor actor, String requested) {
@@ -596,6 +646,8 @@ public class KitchenRequisitionService {
     private KitchenLoss mapLoss(ResultSet rs) throws SQLException {
         KitchenLoss loss = new KitchenLoss();
         loss.setId(rs.getString("id"));
+        loss.setRecordType(rs.getString("record_type"));
+        loss.setDemo(rs.getBoolean("demo"));
         loss.setItemName(rs.getString("item_name"));
         loss.setDepartment(rs.getString("station_name"));
         loss.setPerson(rs.getString("person_name"));

@@ -314,7 +314,7 @@ CREATE TABLE pur_kitchen_alloc (
   requisition_line_id BIGINT             DEFAULT NULL,
   station_id      BIGINT        NOT NULL,
   item_name       VARCHAR(128)  NOT NULL,
-  unit            VARCHAR(16)   NOT NULL,
+  unit            VARCHAR(32)   NOT NULL,
   alloc_qty       DECIMAL(18,3) NOT NULL COMMENT '手填分发数量',
   unit_price      DECIMAL(12,2)          DEFAULT NULL,
   amount          DECIMAL(14,2)          DEFAULT NULL COMMENT '分发数量×单价',
