@@ -45,7 +45,7 @@
         </div>
         <span class="muted">共 {{ board?.deliveries.length ?? 0 }} 张</span>
       </div>
-      <el-table v-if="board?.deliveries.length" :data="board.deliveries" row-key="id"
+      <ExportTable v-if="board?.deliveries.length" :data="board.deliveries" row-key="id" export-name="送货单列表"
         class="delivery-table" :row-class-name="deliveryRowClass" @row-click="selectDelivery">
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
@@ -84,7 +84,7 @@
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
+      </ExportTable>
       <el-empty v-else description="还没有送货单，点击上方上传图片或手工新建" />
     </section>
 
@@ -154,7 +154,7 @@
         <el-button v-if="!locked" @click="addLine">添加明细行</el-button>
       </div>
 
-      <el-table :data="selected.lines" class="line-table" border empty-text="暂无明细，点击“添加明细行”手工录入">
+      <ExportTable :data="selected.lines" class="line-table" border export-name="送货单明细" empty-text="暂无明细，点击“添加明细行”手工录入">
         <el-table-column label="#" width="50">
           <template #default="{ $index }">{{ $index + 1 }}</template>
         </el-table-column>
@@ -216,7 +216,7 @@
             <el-button link type="danger" @click="removeLine($index)">移除</el-button>
           </template>
         </el-table-column>
-      </el-table>
+      </ExportTable>
 
       <div class="detail-footer">
         <div class="total">合计金额：<b>{{ formatMoney(liveTotal) }}</b>
@@ -248,7 +248,8 @@
           {{ item.receivedQty ?? '未填' }} {{ item.candidate.unit }}
         </span>
       </div>
-      <el-table v-loading="candidateLoading" :data="candidateRows" max-height="330" empty-text="没有匹配候选，可清空关键字或取消“只看送货日”后重查">
+      <ExportTable v-loading="candidateLoading" :data="candidateRows" max-height="330" export-name="申报匹配候选"
+        :exclude-labels="['选择']" empty-text="没有匹配候选，可清空关键字或取消“只看送货日”后重查">
         <el-table-column label="选择" width="52" align="center">
           <template #default="{ row }">
             <el-checkbox v-model="matchDraft[row.id].selected" @change="onMatchSelection(row)" />
@@ -276,7 +277,7 @@
             <small class="muted">{{ matchConversionText(row) }}</small>
           </template>
         </el-table-column>
-      </el-table>
+      </ExportTable>
       <template #footer>
         <el-button v-if="matchLine && matchLine.matches.length" @click="clearMatch">清除匹配</el-button>
         <el-button @click="matchOpen = false">取消</el-button>
@@ -290,6 +291,7 @@
 </template>
 
 <script setup lang="ts">
+import ExportTable from '@/components/ExportTable.vue'
 import {
   confirmDelivery,
   createBlankDelivery,

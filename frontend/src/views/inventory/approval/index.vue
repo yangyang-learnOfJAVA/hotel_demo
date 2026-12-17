@@ -31,9 +31,45 @@
       </div>
     </div>
 
-    <el-empty v-if="!loading && !visibleFlows.length" :description="emptyText" />
+    <el-empty v-if="!loading && !filteredFlows.length"
+      :description="visibleFlows.length ? '当前筛选条件没有匹配的用品审批' : emptyText" />
 
-    <section v-for="flow in visibleFlows" :key="flow.id" class="flow-card">
+    <div class="toolbar">
+      <el-input v-model="searchText" clearable placeholder="搜索申请人、单号、事项或原因" style="max-width:320px" />
+      <el-select v-model="searchStatus" clearable placeholder="全部状态" style="width:160px">
+        <el-option label="审批中" value="pending" /><el-option label="审批通过" value="approved" /><el-option label="已退回" value="rejected" />
+      </el-select>
+      <el-checkbox v-model="onlyActionable">只看待我处理</el-checkbox>
+      <el-button link @click="resetApprovalFilters">清空筛选</el-button>
+      <span class="result-count">筛选出 {{ filteredFlows.length }} 条</span>
+    </div>
+    <ExportTable :data="filteredFlows" stripe export-name="用品审批列表">
+      <el-table-column label="业务类型" width="110">
+        <template #default="{ row }">{{ businessTypeText(row) }}</template>
+      </el-table-column>
+      <el-table-column prop="bizNo" label="单号" min-width="150" />
+      <el-table-column prop="title" label="事项" min-width="140" show-overflow-tooltip />
+      <el-table-column prop="reason" label="原因 / 用途" min-width="160" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.reason || '—' }}</template>
+      </el-table-column>
+      <el-table-column prop="applicantName" label="申请人" width="110" />
+      <el-table-column label="提交时间" width="150">
+        <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+      </el-table-column>
+      <el-table-column label="当前节点" width="130">
+        <template #default="{ row }">{{ row.currentStepName || '—' }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="110">
+        <template #default="{ row }">{{ flowStatusText(row.status) }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">{{ row.actionable ? '处理审批' : '查看详情' }}</el-button>
+        </template>
+      </el-table-column>
+    </ExportTable>
+    <el-dialog v-model="detailOpen" title="审批详情" width="min(900px, 96vw)" destroy-on-close>
+    <section v-for="flow in visibleFlows.filter(item => item.id === detailId)" :key="flow.id" class="flow-card">
       <header class="flow-head">
         <div class="flow-title">
           <span class="biz-tag" :class="flow.businessType === 'APPLY' ? 'apply' : 'edit'">
@@ -68,6 +104,7 @@
         @read-cc="markRead"
       />
     </section>
+    </el-dialog>
 
     <el-dialog
       v-model="actionOpen"
@@ -102,6 +139,7 @@
 </template>
 
 <script setup lang="ts">
+import ExportTable from '@/components/ExportTable.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import ApprovalSteps from '../components/ApprovalSteps.vue'
@@ -126,8 +164,19 @@ const actionBusy = ref(false)
 const visibleFlows = computed(() => (board.value?.flows ?? []).filter(
   flow => typeFilter.value === 'ALL' || flow.businessType === typeFilter.value,
 ))
-const actionableCount = computed(() => visibleFlows.value.filter(flow => flow.actionable).length)
-const pendingCount = computed(() => visibleFlows.value.filter(flow => flow.status === 'pending').length)
+const detailOpen = ref(false)
+const detailId = ref('')
+const searchText = ref('')
+const searchStatus = ref('')
+const onlyActionable = ref(false)
+const filteredFlows = computed(() => visibleFlows.value.filter(flow =>
+  (!searchStatus.value || flow.status === searchStatus.value) &&
+  (!onlyActionable.value || flow.actionable) &&
+  [flow.applicantName, flow.bizNo, flow.title, flow.reason, flow.businessTypeName]
+    .join(' ').toLowerCase().includes(searchText.value.trim().toLowerCase())
+))
+const actionableCount = computed(() => filteredFlows.value.filter(flow => flow.actionable).length)
+const pendingCount = computed(() => filteredFlows.value.filter(flow => flow.status === 'pending').length)
 
 const description = computed(() => {
   if (board.value?.role === 'ADMIN') {
@@ -161,6 +210,21 @@ function flowStatusText(status: string) {
   if (status === 'approved') return '审批通过'
   if (status === 'rejected') return '已退回'
   return '审批中'
+}
+
+function businessTypeText(flow: ApprovalFlow) {
+  return flow.businessTypeName || (flow.businessType === 'APPLY' ? '用品申领' : '库存修改')
+}
+
+function openDetail(flow: ApprovalFlow) {
+  detailId.value = flow.id
+  detailOpen.value = true
+}
+
+function resetApprovalFilters() {
+  searchText.value = ''
+  searchStatus.value = ''
+  onlyActionable.value = false
 }
 
 function reasonLabel(flow: ApprovalFlow) {
@@ -253,6 +317,8 @@ onMounted(refresh)
   flex-direction: column;
   flex-shrink: 0;
 }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.result-count { margin-left: auto; color: #667b90; font-size: 13px; }
 .summary {
   display: grid;
   grid-template-columns: 170px 170px minmax(0, 1fr);

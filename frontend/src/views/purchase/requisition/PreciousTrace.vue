@@ -4,13 +4,22 @@
       <div>
         <p class="eyebrow">{{ date }} · 按送货日期查看到货，按登记日期查看报损</p>
         <h1>贵重食材追溯</h1>
-        <p>查看已确认送货原行与报损记录，保留来源单据和原始计量单位</p>
+        <p>到货来自采购确认的送货单；使用与报损来自厨房员工的贵重食材登记；期初结存和补录使用来自管理员导入。</p>
       </div>
       <div class="trace-actions">
         <TraceImportPanel v-if="board?.lossDetailsVisible" title="贵重食材追溯数据导入" :types="['期初结存', '实际使用']" @changed="refresh" />
         <el-button :loading="loading" @click="refresh">刷新流水</el-button>
       </div>
     </div>
+    <el-alert class="data-source" title="这些数据从哪里来" type="info" :closable="false" show-icon>
+      <ul>
+        <li><b>采购到货</b>：「送货单」中已确认实收、且匹配到贵重食材的送货原行；草稿和未确认单据不计入。</li>
+        <li><b>部门正常使用</b>：厨房员工在「贵重食材登记」提交的正常使用，以及管理员通过上方入口导入的实际使用；申购、分给厨房和用品申领不算实际使用。</li>
+        <li><b>员工报损</b>：厨房员工在「贵重食材登记」提交的报损；采购账号看不到报损明细。</li>
+        <li><b>期初结存与补录</b>：管理员导入的期初和实际使用，保留来源单号、批次和导入人；导入按来源行去重。</li>
+      </ul>
+      <p class="data-source-note">到货按送货日期查询；使用、报损和导入流水按登记或业务时间显示。本页只汇总已接入记录，数据不完整时不推算余额。</p>
+    </el-alert>
     <el-alert v-if="failed" title="本次读取失败，请重试；下方若有记录，为上次读取结果" type="error" :closable="false" show-icon />
     <template v-if="board">
       <p class="updated">流水读取于 {{ formatTime(board.fetchedAt) }}（北京时间）· 自动每分钟刷新</p>
@@ -43,7 +52,8 @@
         <h2>已确认的贵重食材到货</h2>
         <p class="muted">同一送货行匹配多个岗位申报，也只展示一次；不重复累加申报表的实收回填值。</p>
         <el-empty v-if="!board.receipts.length" description="当日暂无已确认且能关联贵重食材的送货明细" />
-        <article v-for="item in board.receipts" :key="item.eventId" class="event">
+        <ExportTable :data="board.receipts" stripe>
+          <el-table-column type="expand"><template #default="{ row: item }">
           <div class="event-heading">
             <b>{{ item.itemName }}</b>
             <el-tag v-if="item.mappingRequired" type="warning">关联或计量待核对</el-tag>
@@ -56,53 +66,147 @@
           <p :class="{ warning: item.mappingRequired }">{{ item.mappingNote }}</p>
           <details v-if="item.recognitionNote"><summary>送货识别说明</summary><p>{{ item.recognitionNote }}</p></details>
           <router-link :to="{ path: '/purchase/delivery', query: { deliveryId: item.deliveryId } }">查看来源送货单</router-link>
-        </article>
+        </template></el-table-column>
+          <el-table-column prop="itemName" label="食材" min-width="100" />
+          <el-table-column prop="supplier" label="供应商" min-width="100" />
+          <el-table-column prop="deliveryNo" label="送货单号" min-width="100" />
+          <el-table-column prop="quantity" label="数量" min-width="100" />
+          <el-table-column prop="unit" label="单位" min-width="100" />
+          <el-table-column prop="amount" label="金额" min-width="100" />
+          <el-table-column prop="mappingNote" label="匹配说明" min-width="100" />
+        </ExportTable>
         <router-link v-if="board.draftCount || board.unclassifiedLineCount" to="/purchase/delivery">前往送货单核对草稿及未关联品名</router-link>
       </section>
       <section v-if="board.lossDetailsVisible" class="records">
         <h2>员工报损流水</h2>
-        <el-empty v-if="!board.losses.length" description="当日暂无报损记录" />
-        <article v-for="loss in board.losses" :key="loss.eventId" class="event">
-          <div class="event-heading"><b>{{ loss.itemName }}</b><strong>−{{ loss.quantity }} {{ loss.unit }}</strong></div>
-          <p>{{ loss.department }} · {{ loss.person }} · {{ formatTime(loss.occurredAt) }}</p>
-          <p>原因：{{ loss.reason }}</p>
-          <small>报损记录 {{ loss.eventId.replace(/^loss:/, '') }}</small>
-        </article>
+        <div class="record-filters">
+          <el-select v-model="lossDepartment" clearable placeholder="全部部门">
+            <el-option v-for="department in lossDepartments" :key="department" :label="department" :value="department" />
+          </el-select>
+          <el-select v-model="lossSource" clearable placeholder="全部来源">
+            <el-option label="员工登记" value="staff" />
+            <el-option label="演示登记" value="demo" />
+          </el-select>
+          <el-input v-model="lossSearch" clearable placeholder="搜索食材、经办人、原因或记录编号" />
+          <el-button link @click="resetLossFilters">清空筛选</el-button>
+          <span class="muted">筛选出 {{ filteredLosses.length }} / {{ board.losses.length }} 条</span>
+        </div>
+        <ExportTable :data="filteredLosses" stripe :export-name="`员工报损流水-${date}`" empty-text="当前筛选下暂无报损记录"><el-table-column prop="itemName" label="食材" min-width="105" />
+<el-table-column prop="department" label="部门" min-width="105" />
+<el-table-column prop="quantity" label="数量" min-width="105" />
+<el-table-column prop="unit" label="单位" min-width="105" />
+<el-table-column prop="person" label="经办人" min-width="105" />
+<el-table-column prop="reason" label="用途或原因" min-width="105" /><el-table-column label="登记时间" min-width="115"><template #default="{ row }">{{ formatTime(row.occurredAt) }}</template></el-table-column><el-table-column label="来源" min-width="115"><template #default="{ row }">{{ row.demo ? '演示登记' : '员工登记' }}</template></el-table-column><el-table-column prop="eventId" label="记录编号" min-width="105" /></ExportTable>
       </section>
       <section class="records">
         <h2>员工正常使用流水</h2>
-        <el-empty v-if="!board.usageRecords.length" description="当日暂无员工使用登记" />
-        <article v-for="usage in board.usageRecords" :key="usage.eventId" class="event">
-          <div class="event-heading"><b>{{ usage.itemName }}</b>
-            <strong>−{{ usage.quantity }} {{ usage.unit }}</strong></div>
-          <p>{{ usage.department }} · {{ usage.person }} · {{ formatTime(usage.occurredAt) }}</p>
-          <p>用途：{{ usage.reason }}</p>
-        </article>
+        <div class="record-filters">
+          <el-select v-model="usageDepartment" clearable placeholder="全部部门">
+            <el-option v-for="department in usageDepartments" :key="department" :label="department" :value="department" />
+          </el-select>
+          <el-select v-model="usageSource" clearable placeholder="全部来源">
+            <el-option label="员工登记" value="staff" />
+            <el-option label="演示登记" value="demo" />
+          </el-select>
+          <el-input v-model="usageSearch" clearable placeholder="搜索食材、经办人、原因或记录编号" />
+          <el-button link @click="resetUsageFilters">清空筛选</el-button>
+          <span class="muted">筛选出 {{ filteredUsageRecords.length }} / {{ board.usageRecords.length }} 条</span>
+        </div>
+        <ExportTable :data="filteredUsageRecords" stripe :export-name="`员工正常使用流水-${date}`" empty-text="当前筛选下暂无使用记录"><el-table-column prop="itemName" label="食材" min-width="105" />
+<el-table-column prop="department" label="部门" min-width="105" />
+<el-table-column prop="quantity" label="数量" min-width="105" />
+<el-table-column prop="unit" label="单位" min-width="105" />
+<el-table-column prop="person" label="经办人" min-width="105" />
+<el-table-column prop="reason" label="用途或原因" min-width="105" /><el-table-column label="登记时间" min-width="115"><template #default="{ row }">{{ formatTime(row.occurredAt) }}</template></el-table-column><el-table-column label="来源" min-width="115"><template #default="{ row }">{{ row.demo ? '演示登记' : '员工登记' }}</template></el-table-column><el-table-column prop="eventId" label="记录编号" min-width="105" /></ExportTable>
       </section>
       <section class="records">
         <h2>手工导入的期初与实际使用</h2>
         <p class="muted">截至所选日期有 {{ board.openingCount }} 条有效期初；以下展示所选日期的导入流水，不合并不同单位。</p>
+        <div class="record-filters">
+          <el-select v-model="manualType" clearable placeholder="全部类型">
+            <el-option label="期初结存" value="OPENING" />
+            <el-option label="实际使用" value="USAGE" />
+          </el-select>
+          <el-input v-model="manualSearch" clearable placeholder="搜索食材、部门、经办人、来源单号或批次" />
+          <el-button link @click="resetManualFilters">清空筛选</el-button>
+          <span class="muted">筛选出 {{ filteredManualEvents.length }} / {{ board.manualEvents.length }} 条</span>
+        </div>
         <el-empty v-if="!board.manualEvents.length" description="当日暂无有效导入记录；管理员可使用上方导入入口补充" />
-        <article v-for="item in board.manualEvents" :key="item.eventId" class="event">
+        <ExportTable :data="filteredManualEvents" stripe :export-name="`期初与实际使用导入流水-${date}`" empty-text="当前筛选下暂无导入流水">
+          <el-table-column type="expand"><template #default="{ row: item }">
           <div class="event-heading"><el-tag :type="item.type === 'OPENING' ? 'info' : 'warning'">{{ item.type === 'OPENING' ? '期初结存' : '实际使用' }}</el-tag>
             <b>{{ item.itemName }}</b><strong>{{ item.type === 'USAGE' ? '−' : '' }}{{ item.quantity }} {{ item.unit }}</strong></div>
           <p>{{ item.department }} · {{ item.actor }} · {{ formatTime(item.occurredAt) }}</p>
           <p>来源 {{ item.sourceNo }} · 第 {{ item.sourceLine }} 行 · {{ item.remark || '无备注' }}</p>
           <small>批次 {{ item.batchId }} · 导入人 {{ item.importedBy }} · {{ formatTime(item.importedAt) }}</small>
-        </article>
+        </template></el-table-column>
+          <el-table-column prop="itemName" label="食材" min-width="100" />
+          <el-table-column prop="department" label="部门" min-width="100" />
+          <el-table-column prop="quantity" label="数量" min-width="100" />
+          <el-table-column prop="unit" label="单位" min-width="100" />
+          <el-table-column prop="actor" label="经办人" min-width="100" />
+          <el-table-column prop="sourceNo" label="来源单号" min-width="100" />
+          <el-table-column prop="remark" label="备注" min-width="100" />
+        </ExportTable>
       </section>
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { fetchPreciousTrace, type PreciousTraceBoard } from '@/api/purchase'
+import ExportTable from '@/components/ExportTable.vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { fetchPreciousTrace, type PreciousRegistrationEvent, type PreciousTraceBoard } from '@/api/purchase'
 import { formatTime } from '@/utils/format'
 import TraceImportPanel from './TraceImportPanel.vue'
 
+const lossSearch = ref('')
+const usageSearch = ref('')
+const lossDepartment = ref('')
+const usageDepartment = ref('')
+const lossSource = ref('')
+const usageSource = ref('')
+const manualSearch = ref('')
+const manualType = ref('')
+function filterEvents(rows: PreciousRegistrationEvent[], search: string, department: string, source: string) {
+  const keyword = search.trim().toLowerCase()
+  return rows.filter(row =>
+    (!department || row.department === department) &&
+    (!source || (source === 'demo' ? row.demo : !row.demo)) &&
+    (!keyword || [row.itemName, row.department, row.person, row.reason, row.eventId]
+      .join(' ').toLowerCase().includes(keyword)))
+}
 const props = defineProps<{ date: string; revision?: string }>()
 const board = ref<PreciousTraceBoard | null>(null)
+const lossDepartments = computed(() => [...new Set((board.value?.losses ?? [])
+  .map(row => row.department).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')))
+const usageDepartments = computed(() => [...new Set((board.value?.usageRecords ?? [])
+  .map(row => row.department).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')))
+const filteredLosses = computed(() => filterEvents(board.value?.losses ?? [], lossSearch.value,
+  lossDepartment.value, lossSource.value))
+const filteredUsageRecords = computed(() => filterEvents(board.value?.usageRecords ?? [], usageSearch.value,
+  usageDepartment.value, usageSource.value))
+const filteredManualEvents = computed(() => {
+  const keyword = manualSearch.value.trim().toLowerCase()
+  return (board.value?.manualEvents ?? []).filter(row =>
+    (!manualType.value || row.type === manualType.value) &&
+    (!keyword || [row.itemName, row.department, row.actor, row.sourceNo, row.sourceLine,
+      row.remark, row.batchId, row.importedBy].join(' ').toLowerCase().includes(keyword)))
+})
+function resetLossFilters() {
+  lossSearch.value = ''
+  lossDepartment.value = ''
+  lossSource.value = ''
+}
+function resetUsageFilters() {
+  usageSearch.value = ''
+  usageDepartment.value = ''
+  usageSource.value = ''
+}
+function resetManualFilters() {
+  manualSearch.value = ''
+  manualType.value = ''
+}
 const loading = ref(false)
 const failed = ref(false)
 let sequence = 0
@@ -139,6 +243,14 @@ onBeforeUnmount(() => { disposed = true; sequence++; if (timer) window.clearInte
 h1 { font-size: 28px; margin: 10px 0; }
 h2 { font-size: 18px; }
 p { line-height: 1.65; }
+.data-source { margin-top: 14px; }
+.data-source ul { margin: 8px 0 0; padding-left: 20px; line-height: 1.8; }
+.data-source li + li { margin-top: 2px; }
+.data-source-note { margin: 8px 0 0; }
+.record-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 12px; }
+.record-filters .el-select { width: 170px; }
+.record-filters .el-input { width: 310px; max-width: 100%; }
+.record-filters .muted { margin-left: auto; white-space: nowrap; }
 .source-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .source-cards article, .records { padding: 20px; background: white; border: 1px solid #dce4ec; border-radius: 12px; min-width: 0; overflow-wrap: anywhere; }
 .source-cards small { line-height: 1.6; }

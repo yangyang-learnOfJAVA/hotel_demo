@@ -249,7 +249,7 @@
           </el-select>
           <span>当前筛选：{{ reviewEntries.length }} 项；待通过 {{ reviewPending.length }} 项</span>
         </div>
-        <el-table :data="reviewEntries" empty-text="当前日期和部门筛选下没有待处理申报">
+        <ExportTable :data="reviewEntries" :export-name="`申报审核-${dateFilter}`" empty-text="当前日期和部门筛选下没有待处理申报">
         <el-table-column type="index" label="序号" width="70" />
           <el-table-column prop="category" label="类别" width="90" />
           <el-table-column label="原料名称" min-width="160">
@@ -268,13 +268,13 @@
           <el-table-column label="状态" width="90">
             <template #default="{ row }"><span class="pill" :class="row.status">{{ statusText(row.status) }}</span></template>
           </el-table-column>
-          <el-table-column label="处理" width="90">
+          <el-table-column label="操作" width="90">
             <template #default="{ row }">
               <el-button v-if="row.status === 'pending'" link type="danger" @click="openReturn(row)">退回</el-button>
               <span v-else class="muted">已通知</span>
             </template>
           </el-table-column>
-        </el-table>
+        </ExportTable>
       </template>
     </template>
     <template v-else-if="view === 'sheet'">
@@ -284,7 +284,7 @@
           <h1>{{ isEmployee ? '我的部门申报' : '每日申报总表' }}</h1>
           <p>{{ isEmployee ? '查看本部门同事申报和审核状态，退回项目可修改后重新提交' : '按原料、申报人或类别筛选，导出仅包含筛选内已通过的申报' }}</p>
         </div>
-        <el-button v-if="!isEmployee" type="primary" @click="exportWorkbook">导出已通过项</el-button>
+        <el-button v-if="!isEmployee" type="primary" @click="exportWorkbook">导出已通过项（部门工作簿）</el-button>
         <el-button v-else type="primary" @click="openNew">新建申报</el-button>
       </div>
       <div class="filters sheet-filters">
@@ -327,7 +327,9 @@
         </article>
         <el-empty v-if="!dailyViewEntries.length" description="暂无符合条件的申报" />
       </div>
-      <el-table :class="{ 'employee-table': isEmployee }" :data="dailyViewEntries" empty-text="所选日期、部门或状态下没有申报记录">
+      <ExportTable :class="{ 'employee-table': isEmployee }" :data="dailyViewEntries"
+        :export-name="`${isEmployee ? department + '-' : ''}申报总表-${dateFilter}`"
+        empty-text="所选日期、部门或状态下没有申报记录">
         <el-table-column type="index" label="序号" width="70" />
         <el-table-column prop="category" label="类别" width="90" />
         <el-table-column label="原料名称" min-width="220">
@@ -336,8 +338,6 @@
               <b>{{ row.itemName }}</b>
               <i v-if="row.emergency" class="urgent">紧急</i>
               <i v-if="isPrecious(row.itemName)" class="precious">贵重</i>
-              <el-button v-if="canEdit(row)" link type="danger" @click="startEdit(row)">修改并重提</el-button>
-              <small v-if="canEdit(row)">{{ latestReturnReason(row) }}</small>
             </div>
           </template>
         </el-table-column>
@@ -363,7 +363,15 @@
         <el-table-column label="金额" width="90">
           <template #default="{ row }">{{ row.amount ?? '—' }}</template>
         </el-table-column>
-      </el-table>
+        <el-table-column v-if="isEmployee" label="退回原因" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">{{ canEdit(row) ? (latestReturnReason(row) || '—') : '—' }}</template>
+        </el-table-column>
+        <el-table-column v-if="isEmployee" label="操作" width="120">
+          <template #default="{ row }">
+            <el-button v-if="canEdit(row)" link type="danger" @click="startEdit(row)">修改并重提</el-button>
+          </template>
+        </el-table-column>
+      </ExportTable>
       <p class="note">申报记录 {{ dailyViewEntries.length }} 项；实收数据来自已确认送货单，未回填时显示“—”；盘点信息未导入</p>
     </template>
     <template v-else-if="view === 'losses'">
@@ -387,7 +395,8 @@
         <el-input v-model="lossSearch" clearable placeholder="搜索食材、经办人或原因" />
       </div>
       <section class="panel">
-        <el-table :data="groupedLosses" border stripe empty-text="当前筛选下暂无贵重食材登记记录">
+        <ExportTable :data="groupedLosses" border stripe :export-name="`贵重食材登记-${lossDateFilter}`"
+          empty-text="当前筛选下暂无贵重食材登记记录">
           <el-table-column prop="itemName" label="食材品名" min-width="150" />
           <el-table-column prop="departments" label="部门" min-width="130" />
           <el-table-column label="正常使用" min-width="130"><template #default="{ row }">{{ row.usage || '—' }}</template></el-table-column>
@@ -395,7 +404,7 @@
           <el-table-column prop="recordCount" label="记录数" width="90" />
           <el-table-column label="最近登记" min-width="150"><template #default="{ row }">{{ formatTime(row.latest.createdAt) }}</template></el-table-column>
           <el-table-column label="经办人 / 用途或原因" min-width="220"><template #default="{ row }">{{ row.latest.person }} · {{ row.latest.reason }}</template></el-table-column>
-        </el-table>
+        </ExportTable>
       </section>
     </template>
     <template v-else-if="view === 'trace'">
@@ -455,6 +464,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import ExportTable from '@/components/ExportTable.vue'
 import { subscribeKitchen } from '@/api/kitchenEvents' 
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

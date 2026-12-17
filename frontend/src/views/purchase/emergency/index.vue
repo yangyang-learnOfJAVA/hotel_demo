@@ -20,13 +20,50 @@
       </div>
       <div class="summary-item">
         <span>{{ role === 'warehouse' ? '已抄送给我' : '正在进行' }}</span>
-        <strong>{{ role === 'warehouse' ? (visibleFlows.length) : pendingCount }}<small>条</small></strong>
+        <strong>{{ role === 'warehouse' ? filteredFlows.length : pendingCount }}<small>条</small></strong>
       </div>
     </div>
 
-    <el-empty v-if="!loading && !visibleFlows.length" :description="emptyText" />
+    <el-empty v-if="!loading && !filteredFlows.length"
+      :description="visibleFlows.length ? '当前筛选条件没有匹配的紧急审批' : emptyText" />
 
-    <section v-for="flow in visibleFlows" :key="flow.id" class="flow-card">
+    <div class="toolbar">
+      <el-input v-model="searchText" clearable placeholder="搜索申请人、单号、食材、部门或原因" style="max-width:320px" />
+      <el-select v-model="searchStatus" clearable placeholder="全部状态" style="width:160px">
+        <el-option label="审批中" value="pending" /><el-option label="审批通过" value="approved" /><el-option label="已退回" value="rejected" />
+      </el-select>
+      <el-select v-model="searchNode" clearable placeholder="全部当前节点" style="width:160px">
+        <el-option v-for="node in nodeOptions" :key="node" :label="node" :value="node" />
+      </el-select>
+      <el-checkbox v-model="onlyActionable">只看待我处理</el-checkbox>
+      <el-button link @click="resetFlowFilters">清空筛选</el-button>
+      <span class="result-count">筛选出 {{ filteredFlows.length }} 条</span>
+    </div>
+    <ExportTable :data="filteredFlows" stripe :export-name="`紧急审批-${dateFilter || '全部日期'}`">
+      <el-table-column label="申报食材" min-width="150"><template #default="{ row }">{{ flowTitle(row) }}</template></el-table-column>
+      <el-table-column prop="reason" label="紧急原因" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.reason || '—' }}</template>
+      </el-table-column>
+      <el-table-column prop="date" label="业务日期" width="110" />
+      <el-table-column prop="department" label="部门" width="110" />
+      <el-table-column prop="applicantName" label="申请人" width="110" />
+      <el-table-column label="提交时间" width="150">
+        <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+      </el-table-column>
+      <el-table-column label="当前节点" width="130">
+        <template #default="{ row }">{{ row.currentStepName || '—' }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="110">
+        <template #default="{ row }">{{ flowStatusText(row.status) }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="120" fixed="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">{{ row.actionable ? '处理审批' : '查看详情' }}</el-button>
+        </template>
+      </el-table-column>
+    </ExportTable>
+    <el-dialog v-model="detailOpen" title="审批详情" width="min(900px, 96vw)" destroy-on-close>
+    <section v-for="flow in visibleFlows.filter(item => item.id === detailId)" :key="flow.id" class="flow-card">
       <header class="flow-head">
         <div class="flow-title">
           <span class="urgent-tag">紧急</span>
@@ -42,7 +79,7 @@
 
       <div class="reason"><b>紧急原因</b><span>{{ flow.reason }}</span></div>
 
-      <el-table :data="flow.items" size="small" class="items">
+      <ExportTable :data="flow.items" size="small" class="items" export-name="紧急审批食材明细">
         <el-table-column type="index" label="序号" width="64" />
         <el-table-column prop="category" label="类别" width="100" />
         <el-table-column prop="itemName" label="食材" min-width="150" />
@@ -51,7 +88,7 @@
         <el-table-column label="备注" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">{{ row.note || '—' }}</template>
         </el-table-column>
-      </el-table>
+      </ExportTable>
 
       <div class="steps">
         <div class="step-line">
@@ -94,6 +131,7 @@
           @click="markRead(flow)">标记已读</el-button>
       </div>
     </section>
+    </el-dialog>
 
     <el-dialog v-model="actionOpen" :title="actionType === 'approve' ? '通过当前审批节点' : '退回紧急申报'"
       width="min(480px, 94vw)">
@@ -119,6 +157,7 @@
 </template>
 
 <script setup lang="ts">
+import ExportTable from '@/components/ExportTable.vue'
 import { subscribeKitchen } from '@/api/kitchenEvents'
 import {
   approveEmergency,
@@ -152,8 +191,24 @@ let queued = false
 
 const role = computed(() => data.value?.role ?? '')
 const accountId = computed(() => Number(data.value?.currentAccount.id || 0))
-const actionableCount = computed(() => visibleFlows.value.filter(flow => flow.actionable).length)
-const pendingCount = computed(() => visibleFlows.value.filter(flow => flow.status === 'pending').length)
+const detailOpen = ref(false)
+const detailId = ref('')
+const searchText = ref('')
+const searchStatus = ref('')
+const searchNode = ref('')
+const onlyActionable = ref(false)
+const nodeOptions = computed(() => [...new Set((visibleFlows.value ?? [])
+  .map(flow => flow.currentStepName).filter((value): value is string => !!value))])
+const filteredFlows = computed(() => visibleFlows.value.filter(flow =>
+  (!searchStatus.value || flow.status === searchStatus.value) &&
+  (!searchNode.value || flow.currentStepName === searchNode.value) &&
+  (!onlyActionable.value || flow.actionable) &&
+  [flow.applicantName, flow.id, flow.department, flow.reason, flow.currentStepName,
+    ...flow.items.map(item => [item.itemName, item.category, item.note].filter(Boolean).join(' '))]
+    .join(' ').toLowerCase().includes(searchText.value.trim().toLowerCase())
+))
+const actionableCount = computed(() => filteredFlows.value.filter(flow => flow.actionable).length)
+const pendingCount = computed(() => filteredFlows.value.filter(flow => flow.status === 'pending').length)
 const heading = computed(() => {
   if (role.value === 'warehouse') return '紧急审批抄送'
   if (role.value === 'employee') return '我的紧急审批'
@@ -186,6 +241,18 @@ function flowStatusText(status: EmergencyFlow['status']) {
   if (status === 'approved') return '审批通过'
   if (status === 'rejected') return '已退回'
   return '审批中'
+}
+
+function openDetail(flow: EmergencyFlow) {
+  detailId.value = flow.id
+  detailOpen.value = true
+}
+
+function resetFlowFilters() {
+  searchText.value = ''
+  searchStatus.value = ''
+  searchNode.value = ''
+  onlyActionable.value = false
 }
 
 function stepStatusText(status: string) {
@@ -284,6 +351,8 @@ onBeforeUnmount(() => unsubscribe?.())
 .eyebrow { margin: 0 !important; color: #667b90 !important; font-size: 13px; }
 .heading-actions { align-items: flex-end; flex-direction: column; flex-shrink: 0; }
 .live { color: #516579; font-size: 13px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.result-count { margin-left: auto; color: #667b90; font-size: 13px; }
 .summary { display: grid; grid-template-columns: 170px 170px minmax(0, 1fr); gap: 12px; align-items: stretch; }
 .summary-item, .simulation-note, .flow-card { background: #fff; border: 1px solid #dde4eb; border-radius: 12px; }
 .summary-item { display: flex; flex-direction: column; padding: 14px 16px; }

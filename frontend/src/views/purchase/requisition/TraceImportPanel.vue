@@ -17,7 +17,7 @@
     <section v-if="preview" class="preview">
       <p><b>{{ file?.name }}</b> · 可导入 {{ preview.validCount }} 条 · 错误 {{ preview.errorCount }} 条</p>
       <el-alert v-if="preview.errorCount" title="有错误或重复行，本批次不能导入。请在文件中修正后重新选择、校验。" type="error" :closable="false" />
-      <el-table :data="preview.rows" max-height="360" border>
+      <ExportTable :data="preview.rows" max-height="360" border export-name="追溯导入校验结果">
         <el-table-column prop="rowNo" label="Excel 行" width="85" />
         <el-table-column label="类型" width="75"><template #default="{ row }">{{ row.type === 'OPENING' ? '期初' : row.type === 'USAGE' ? '使用' : '无效' }}</template></el-table-column>
         <el-table-column prop="occurredAt" label="业务时间" width="175" />
@@ -30,7 +30,7 @@
         <el-table-column prop="sourceLine" label="来源行号" width="95" />
         <el-table-column prop="remark" label="备注" min-width="140" />
         <el-table-column label="校验" min-width="240"><template #default="{ row }"><span :class="{ error: row.errors.length }">{{ row.errors.join('；') || '通过' }}</span></template></el-table-column>
-      </el-table>
+      </ExportTable>
       <el-checkbox v-if="hasUsage" v-model="excludesLosses" :disabled="busy">确认使用数量不包含另行登记的报损</el-checkbox>
       <el-alert v-if="preview.validCount" title="确认后数据影响" type="warning" :closable="false" show-icon>
         将新增 {{ openingCount }} 条期初结存、{{ usageCount }} 条实际使用，写入追溯台账并参与查询；不会覆盖或修改既有业务记录。管理员可按批次撤销。
@@ -45,20 +45,27 @@
     <section class="batches">
       <div class="controls"><h3>最近导入批次</h3><el-button link :loading="batchLoading" @click="loadBatches">刷新批次</el-button></div>
       <el-empty v-if="!batches.length && !batchLoading" description="暂无导入批次" />
-      <article v-for="batch in batches" :key="batch.id">
+      <ExportTable :data="batches" stripe export-name="追溯导入批次">
+          <el-table-column type="expand"><template #default="{ row: batch }">
         <div class="controls"><b>{{ batch.fileName }}</b><el-tag :type="batch.status === 'ACTIVE' ? 'success' : 'info'">{{ batch.status === 'ACTIVE' ? '有效' : '已撤销' }}</el-tag>
           <el-button v-if="batch.status === 'ACTIVE'" link type="danger" :disabled="busy" @click="voidBatch(batch)">撤销整批</el-button>
         </div>
         <p>{{ batch.rowCount }} 条 · {{ batch.importedBy }} · {{ formatTime(batch.importedAt) }}</p>
         <small>批次 {{ batch.id }}</small>
         <p v-if="batch.status === 'VOID'">撤销：{{ batch.voidedBy }} · {{ formatTime(batch.voidedAt) }} · {{ batch.voidReason }}</p>
-      </article>
+      </template></el-table-column>
+          <el-table-column prop="fileName" label="文件" min-width="100" />
+          <el-table-column prop="rowCount" label="行数" min-width="100" />
+          <el-table-column prop="importedBy" label="导入人" min-width="100" />
+          <el-table-column prop="id" label="批次" min-width="100" />
+        </ExportTable>
     </section>
     <template #footer><el-button :disabled="busy" @click="open = false">关闭</el-button></template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
+import ExportTable from '@/components/ExportTable.vue'
 import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { downloadTraceImportTemplate, previewTraceImport, confirmTraceImport, fetchTraceImportBatches,

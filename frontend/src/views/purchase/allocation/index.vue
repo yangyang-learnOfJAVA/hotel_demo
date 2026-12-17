@@ -52,36 +52,56 @@
         <el-button type="primary" @click="search">查询</el-button>
         <el-button @click="resetFilters">重置</el-button>
       </div>
+      <p class="hint">表格列较多时可左右滑动查看；点「查看 / 分配」可下钻查看各厨房明细并编辑，点「送货单」可跳转来源送货单。</p>
 
       <el-empty v-if="!board.total" :description="hasFilters ? '没有符合筛选条件的已确认送货明细' : '当日暂无已确认送货明细'" />
       <template v-else>
-        <article v-for="line in board.lines" :key="line.id" class="panel">
-          <div class="toolbar">
-            <div>
-              <h2>{{ line.itemName }}</h2>
-              <router-link :to="{ path: '/purchase/delivery', query: { deliveryId: line.deliveryId } }">
-                {{ line.supplier || '供应商未填' }} · {{ line.deliveryNo || '#' + line.deliveryId }} · 第 {{ line.lineNo ?? '—' }} 行
-              </router-link>
-            </div>
-            <el-button type="primary" plain @click="edit(line)">{{ line.splits.length ? '修改分配' : '登记分配' }}</el-button>
-          </div>
-          <div class="actions amounts">
-            <span>实收 {{ formatQty(line.quantity) }} {{ line.unit }}</span>
-            <span>已分 {{ formatQty(allocated(line)) }} {{ line.unit }}</span>
-            <strong>剩余 {{ formatQty(remaining(line)) }} {{ line.unit }}</strong>
-            <span>单价 {{ money(line.unitPrice) }} 元/{{ line.unit }}</span>
-            <span>送货金额 {{ yuan(line.amount) }}</span>
-            <span>已分金额 {{ yuan(splitTotal(line)) }}</span>
-            <strong>未分金额 {{ yuan(line.amount == null ? null : line.amount - splitTotal(line)) }}</strong>
-          </div>
-          <ul v-if="line.splits.length" class="splits">
-            <li v-for="split in line.splits" :key="split.id">
-              {{ split.station || '岗位 #' + split.stationId }} · {{ formatQty(split.quantity) }} {{ line.unit }}
-              · {{ money(split.amount) }} 元
-              <small>{{ [split.remark, split.operator, formatTime(split.updatedAt)].filter(Boolean).join(' · ') }}</small>
-            </li>
-          </ul>
-        </article>
+        <ExportTable :data="board.lines" stripe :export-name="`分给厨房-${date}`">
+          <el-table-column prop="itemName" label="食材" min-width="120" fixed="left" />
+          <el-table-column prop="supplier" label="供应商" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.supplier || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="送货单号" min-width="185" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.deliveryNo || '#' + row.deliveryId }}</template>
+          </el-table-column>
+          <el-table-column label="行号" width="70" align="right">
+            <template #default="{ row }">{{ row.lineNo ?? '—' }}</template>
+          </el-table-column>
+          <el-table-column label="实收数量" width="100" align="right">
+            <template #default="{ row }">{{ formatQty(row.quantity) }}</template>
+          </el-table-column>
+          <el-table-column prop="unit" label="单位" width="70" />
+          <el-table-column label="已分配" width="100" align="right">
+            <template #default="{ row }">{{ formatQty(allocated(row)) }}</template>
+          </el-table-column>
+          <el-table-column label="剩余" width="100" align="right">
+            <template #default="{ row }">{{ formatQty(remaining(row)) }}</template>
+          </el-table-column>
+          <el-table-column label="单价（元）" width="105" align="right">
+            <template #default="{ row }">{{ money(row.unitPrice) }}</template>
+          </el-table-column>
+          <el-table-column label="送货金额" width="115" align="right">
+            <template #default="{ row }">{{ yuan(row.amount) }}</template>
+          </el-table-column>
+          <el-table-column label="已分配成本" width="120" align="right">
+            <template #default="{ row }">{{ yuan(splitTotal(row)) }}</template>
+          </el-table-column>
+          <el-table-column label="未分金额" width="115" align="right">
+            <template #default="{ row }">{{ yuan(unallocatedFor(row)) }}</template>
+          </el-table-column>
+          <el-table-column label="分配状态" width="105">
+            <template #default="{ row }">{{ allocationStatusText(row) }}</template>
+          </el-table-column>
+          <el-table-column label="分配厨房" min-width="210" show-overflow-tooltip>
+            <template #default="{ row }">{{ splitSummary(row) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="190" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="edit(row)">查看 / 分配</el-button>
+              <router-link :to="{ path: '/purchase/delivery', query: { deliveryId: row.deliveryId } }">送货单</router-link>
+            </template>
+          </el-table-column>
+        </ExportTable>
 
         <div class="pager">
           <el-pagination
@@ -130,11 +150,13 @@
 </template>
 
 <script setup lang="ts">
+import ExportTable from '@/components/ExportTable.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { fetchKitchenAllocations, saveKitchenAllocation, type KitchenAllocationBoard, type KitchenAllocationLine } from '@/api/purchase'
-import { formatQty, formatTime } from '@/utils/format'
+import { formatQty } from '@/utils/format'
+import { bindExportPages } from '@/utils/listExport'
 import { money, purchaseDate, remaining, allocated } from '../dailyDisplay'
 
 const route = useRoute()
@@ -181,12 +203,33 @@ function splitTotal(line: KitchenAllocationLine) {
   return line.splits.reduce((sum, split) => sum + Number(split.amount || 0), 0)
 }
 
+function unallocatedFor(line: KitchenAllocationLine) {
+  return line.amount == null ? null : Math.round((line.amount - splitTotal(line)) * 100) / 100
+}
+
+function allocationStatusText(line: KitchenAllocationLine) {
+  if (!line.splits.length) return '未分配'
+  const rest = remaining(line)
+  if (rest == null) return '—'
+  return rest <= 0 ? '已分完' : '部分分配'
+}
+
+function splitSummary(line: KitchenAllocationLine) {
+  if (!line.splits.length) return '—'
+  return line.splits.map(split => {
+    const station = split.station || `岗位 #${split.stationId}`
+    const remark = split.remark ? `（${split.remark}）` : ''
+    return `${station} ${formatQty(split.quantity)} ${line.unit}${remark}`
+  }).join('；')
+}
+
 async function load() {
   const id = ++requestId
   loading.value = true
   failed.value = false
   try {
-    const next = await fetchKitchenAllocations(date.value, {
+    const day = date.value
+    const filters = {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
       keyword: query.keyword.trim() || undefined,
@@ -194,6 +237,11 @@ async function load() {
       stationId: query.stationId,
       supplier: query.supplier || undefined,
       allocationStatus: query.allocationStatus === 'ALL' ? undefined : query.allocationStatus,
+    }
+    const next = await fetchKitchenAllocations(day, filters)
+    bindExportPages(next.lines, async pageNum => {
+      const page = await fetchKitchenAllocations(day, { ...filters, pageNum, pageSize: 100 })
+      return { rows: page.lines, total: page.total }
     })
     if (id === requestId) {
       if (!next.total && query.pageNum > 1) {

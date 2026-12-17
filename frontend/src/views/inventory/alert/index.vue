@@ -15,7 +15,7 @@
         <el-button @click="reset">重置</el-button>
       </el-form-item>
     </el-form>
-    <el-table v-loading="loading" :data="rows" stripe>
+    <ExportTable v-loading="loading" :data="rows" stripe export-name="安全库存告警">
       <el-table-column label="时间" min-width="170">
         <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
       </el-table-column>
@@ -42,7 +42,7 @@
       <el-table-column prop="errorMsg" label="失败原因" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ row.errorMsg || '—' }}</template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
     <div class="pager">
       <el-pagination
         background
@@ -59,6 +59,8 @@
 </template>
 
 <script setup lang="ts">
+import { exportablePage } from '@/utils/listExport'
+import ExportTable from '@/components/ExportTable.vue'
 import { onMounted, reactive, ref } from 'vue'
 import { pageAlerts } from '@/api/inventory'
 import type { AlertLog } from '@/types/api'
@@ -72,7 +74,7 @@ const query = reactive({ pageNum: 1, pageSize: 10, itemName: '', sendStatus: '' 
 async function load() {
   loading.value = true
   try {
-    const page = await pageAlerts({
+    const page = await exportablePage(pageAlerts, {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
       itemName: query.itemName.trim() || undefined,

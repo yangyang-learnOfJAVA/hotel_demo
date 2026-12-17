@@ -5,7 +5,7 @@
       <div class="actions">
         <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD" :clearable="false" aria-label="送货日期" />
         <el-button @click="load">刷新</el-button>
-        <el-button type="primary" :disabled="!report || loading" :loading="exporting" @click="download">导出 Excel</el-button>
+        <el-button type="primary" :disabled="!report || loading" :loading="exporting" @click="download">导出全日成本 Excel</el-button>
         <router-link :to="{ path: '/purchase/allocation', query: { date } }">分给厨房</router-link>
       </div>
     </header>
@@ -25,9 +25,7 @@
       <section class="panel">
         <h2>厨房成本汇总</h2>
         <el-empty v-if="!report.kitchens.length" description="当日暂无已登记的厨房分配" />
-        <div v-for="kitchen in report.kitchens" :key="kitchen.stationId" class="kitchen">
-          <span>{{ kitchen.kitchen }}</span><strong>{{ money(kitchen.amount) }} 元</strong>
-        </div>
+        <ExportTable :data="report.kitchens" :export-name="`厨房成本汇总-${date}`"><el-table-column prop="kitchen" label="厨房" min-width="105" /><el-table-column label="成本（元）" min-width="115"><template #default="{ row }">{{ money(row.amount) }}</template></el-table-column></ExportTable>
       </section>
       <section class="panel">
         <div class="toolbar">
@@ -36,10 +34,12 @@
             <el-option v-for="kitchen in report.kitchens" :key="kitchen.stationId" :label="kitchen.kitchen" :value="kitchen.stationId" />
           </el-select>
         </div>
-        <p v-if="kitchenFilter">厨房筛选仅用于核对明细，上方汇总和 Excel 保留当日全部数据。</p>
+        <p v-if="kitchenFilter">
+          厨房筛选用于核对明细（筛选出 {{ lines.length }} / {{ report.lines.length }} 条）；
+          「导出当前筛选」仅导出筛选后的送货行，上方汇总和「导出全日成本 Excel」仍保留当日全部数据。
+        </p>
         <el-empty v-if="!lines.length" description="没有符合条件的已确认送货明细" />
-        <details v-for="line in lines" :key="line.id" class="detail">
-          <summary><b>{{ line.itemName }}</b> · 实收 {{ formatQty(line.quantity) }} {{ line.unit }} · {{ money(line.amount) }} 元</summary>
+        <ExportTable :data="lines" stripe :export-name="`日成本对账-${date}${kitchenFilter ? '-已筛选' : ''}`"><el-table-column type="expand"><template #default="{ row: line }">
           <p>
             <router-link :to="{ path: '/purchase/delivery', query: { deliveryId: line.deliveryId } }">
               {{ line.supplier || '供应商未填' }} · {{ line.deliveryNo || '#' + line.deliveryId }} · 第 {{ line.lineNo ?? '—' }} 行
@@ -48,18 +48,23 @@
           <p>单价 {{ money(line.unitPrice) }} 元/{{ line.unit }} · 已分 {{ formatQty(allocated(line)) }} {{ line.unit }} · 剩余 {{ formatQty(remaining(line)) }} {{ line.unit }}</p>
           <p v-if="!line.splits.length">尚未分配</p>
           <ul v-else>
-            <li v-for="split in line.splits.filter(row => !kitchenFilter || row.stationId === kitchenFilter)" :key="split.id">
+            <li v-for="split in visibleSplits(line)" :key="split.id">
               {{ split.station || '岗位 #' + split.stationId }} · {{ formatQty(split.quantity) }} {{ line.unit }} · {{ money(split.amount) }} 元
               <small v-if="split.remark">{{ split.remark }}</small>
             </li>
           </ul>
-        </details>
+        </template></el-table-column><el-table-column prop="itemName" label="食材" min-width="105" />
+<el-table-column prop="supplier" label="供应商" min-width="105" />
+<el-table-column prop="deliveryNo" label="送货单号" min-width="105" />
+<el-table-column prop="quantity" label="实收数量" min-width="105" />
+<el-table-column prop="unit" label="单位" min-width="105" /><el-table-column label="单价" min-width="115"><template #default="{ row }">{{ money(row.unitPrice) }}</template></el-table-column><el-table-column label="金额" min-width="115"><template #default="{ row }">{{ money(row.amount) }}</template></el-table-column></ExportTable>
       </section>
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
+import ExportTable from '@/components/ExportTable.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -75,6 +80,10 @@ const loading = ref(false), failed = ref(false), exporting = ref(false)
 let requestId = 0
 const lines = computed(() => (report.value?.lines ?? []).filter(line =>
   !kitchenFilter.value || line.splits.some(split => split.stationId === kitchenFilter.value)))
+
+function visibleSplits(line: DailyCost['lines'][number]) {
+  return line.splits.filter(row => !kitchenFilter.value || row.stationId === kitchenFilter.value)
+}
 
 async function load() {
   const id = ++requestId

@@ -53,7 +53,7 @@
         <span class="view-explain">可导入台账模板、原版《用品进销存》月报或供应商入库明细表，系统按工作表内容自动识别。</span>
       </div>
 
-      <el-table v-loading="loading" :data="rows" stripe :row-class-name="rowClass">
+      <ExportTable v-loading="loading" :data="rows" stripe :row-class-name="rowClass" export-name="库存台账">
         <el-table-column label="用品" min-width="190" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="item-cell">
@@ -103,7 +103,7 @@
             <el-button link type="primary" @click="openChangeLogs(row)">修改日志</el-button>
           </template>
         </el-table-column>
-      </el-table>
+      </ExportTable>
       <div class="pager">
         <el-pagination
           background
@@ -139,7 +139,7 @@
           上传原版“用品进销存”工作表后，以“本月结存”建立当前库存并保留月报；同一来源行重复上传不会重复创建。
         </span>
       </div>
-      <el-table v-loading="ledgerLoading" :data="ledgerRows" stripe>
+      <ExportTable v-loading="ledgerLoading" :data="ledgerRows" stripe export-name="进销存月报">
         <el-table-column type="expand">
           <template #default="{ row }">
             <div class="ledger-expand">
@@ -150,7 +150,7 @@
                 <span>供应商 {{ row.supplier || '—' }}</span>
                 <span>来源：{{ row.sourceSheet }} 第 {{ row.sourceRow }} 行</span>
               </div>
-              <el-table :data="ledgerBreakdown(row)" size="small" border>
+              <ExportTable :data="ledgerBreakdown(row)" size="small" border>
                 <el-table-column prop="name" label="项目" width="120" />
                 <el-table-column label="数量" align="right" min-width="110">
                   <template #default="{ row: line }">{{ formatQty(line.qty) }}</template>
@@ -161,7 +161,7 @@
                 <el-table-column label="金额" align="right" min-width="120">
                   <template #default="{ row: line }">{{ formatMoney(line.amount) }}</template>
                 </el-table-column>
-              </el-table>
+              </ExportTable>
             </div>
           </template>
         </el-table-column>
@@ -199,7 +199,7 @@
         <el-table-column prop="supplier" label="供应商" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">{{ row.supplier || '—' }}</template>
         </el-table-column>
-      </el-table>
+      </ExportTable>
       <div class="pager">
         <el-pagination
           background
@@ -295,7 +295,7 @@
       </div>
 
       <template v-if="inboundMode === 'detail'">
-        <el-table v-loading="inboundLoading" :data="inboundRows" stripe>
+        <ExportTable v-loading="inboundLoading" :data="inboundRows" stripe export-name="供应商入库明细">
           <el-table-column type="expand" width="44">
             <template #default="{ row }">
               <div class="inbound-source">
@@ -360,7 +360,7 @@
               <el-button link type="primary" @click="openInboundLogs(row)">修改日志</el-button>
             </template>
           </el-table-column>
-        </el-table>
+        </ExportTable>
         <div class="pager">
           <el-pagination
             background
@@ -376,7 +376,7 @@
       </template>
 
       <template v-else>
-        <el-table v-loading="summaryLoading" :data="inboundSummary?.rows || []" stripe>
+        <ExportTable v-loading="summaryLoading" :data="inboundSummary?.rows || []" stripe export-name="供应商入库汇总">
           <el-table-column :label="summaryPeriodLabel" prop="period" width="130" />
           <el-table-column prop="lineCount" label="明细行数" width="105" align="right" />
           <el-table-column prop="supplierCount" label="供应商数" width="105" align="right" />
@@ -394,7 +394,7 @@
               <el-button link type="primary" @click="viewInboundPeriod(row.period)">查看明细</el-button>
             </template>
           </el-table-column>
-        </el-table>
+        </ExportTable>
       </template>
     </template>
   </el-card>
@@ -478,7 +478,7 @@
   </el-dialog>
 
   <el-drawer v-model="txnVisible" :title="`${txnItem?.itemName || ''} 流水`" size="640px">
-    <el-table v-loading="txnLoading" :data="txns" stripe>
+    <ExportTable v-loading="txnLoading" :data="txns" stripe :export-name="`${txnItem?.itemName || '用品'}出入库流水`">
       <el-table-column label="时间" min-width="160">
         <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
       </el-table-column>
@@ -497,7 +497,7 @@
       <el-table-column prop="remark" label="备注" min-width="120" show-overflow-tooltip>
         <template #default="{ row }">{{ row.remark || '—' }}</template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
     <div class="pager">
       <el-pagination
         background
@@ -511,15 +511,15 @@
   </el-drawer>
 
   <el-drawer v-model="changeVisible" :title="`${changeItem?.itemName || ''} 修改日志`" size="760px">
-    <el-table v-loading="changeLoading" :data="changeLogs" stripe>
+    <ExportTable v-loading="changeLoading" :data="changeLogs" stripe :export-name="`${changeItem?.itemName || '用品'}修改日志`">
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="change-detail">
-            <el-table v-if="row.changes?.length" :data="row.changes" size="small" border>
+            <ExportTable v-if="row.changes?.length" :data="row.changes" size="small" border>
               <el-table-column prop="label" label="修改字段" width="120" />
               <el-table-column prop="before" label="修改前" />
               <el-table-column prop="after" label="修改后" />
-            </el-table>
+            </ExportTable>
             <div v-if="row.flow" class="change-flow">
               <ApprovalSteps
                 :flow="row.flow"
@@ -545,7 +545,7 @@
       <el-table-column label="生效时间" width="160">
         <template #default="{ row }">{{ row.appliedAt ? formatTime(row.appliedAt) : '—' }}</template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
     <div class="pager">
       <el-pagination
         background
@@ -639,15 +639,15 @@
   </el-dialog>
 
   <el-drawer v-model="inboundLogVisible" :title="`${inboundLogItem?.materialName || ''} 修改日志`" size="700px">
-    <el-table v-loading="inboundLogLoading" :data="inboundLogs" stripe>
+    <ExportTable v-loading="inboundLogLoading" :data="inboundLogs" stripe :export-name="`${inboundLogItem?.materialName || '入库明细'}修改日志`">
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="change-detail">
-            <el-table v-if="row.changes?.length" :data="row.changes" size="small" border>
+            <ExportTable v-if="row.changes?.length" :data="row.changes" size="small" border>
               <el-table-column prop="label" label="修改字段" width="130" />
               <el-table-column prop="before" label="修改前" />
               <el-table-column prop="after" label="修改后" />
-            </el-table>
+            </ExportTable>
           </div>
         </template>
       </el-table-column>
@@ -658,12 +658,14 @@
       <el-table-column label="修改字段数" width="110">
         <template #default="{ row }">{{ row.changes?.length || 0 }}</template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
     <el-empty v-if="!inboundLogLoading && !inboundLogs.length" description="暂无修改日志" />
   </el-drawer>
 </template>
 
 <script setup lang="ts">
+import { exportablePage } from '@/utils/listExport'
+import ExportTable from '@/components/ExportTable.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus'
 import ApprovalSteps from '../components/ApprovalSteps.vue'
@@ -827,7 +829,7 @@ function rowClass({ row }: { row: InvItem }) {
 async function load() {
   loading.value = true
   try {
-    const page = await pageStocks({
+    const page = await exportablePage(pageStocks, {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
       itemName: query.itemName.trim() || undefined,
@@ -846,7 +848,7 @@ async function load() {
 async function loadLedger() {
   ledgerLoading.value = true
   try {
-    const page = await pageStockLedger({
+    const page = await exportablePage(pageStockLedger, {
       pageNum: ledgerQuery.pageNum,
       pageSize: ledgerQuery.pageSize,
       period: ledgerQuery.period.trim() || undefined,
@@ -946,7 +948,7 @@ async function loadInboundOptions() {
 async function loadInboundRows() {
   inboundLoading.value = true
   try {
-    const page = await pageStockInbounds({
+    const page = await exportablePage(pageStockInbounds, {
       ...inboundFilter(),
       pageNum: inboundQuery.pageNum,
       pageSize: inboundQuery.pageSize,
@@ -1209,7 +1211,8 @@ async function loadTxns() {
   if (!txnItem.value) return
   txnLoading.value = true
   try {
-    const page = await pageStockTxns(txnItem.value.id, txnPage)
+    const itemId = txnItem.value.id
+    const page = await exportablePage(q => pageStockTxns(itemId, q), txnPage)
     txns.value = page.rows || []
     txnTotal.value = Number(page.total || 0)
   } finally {
@@ -1247,7 +1250,7 @@ async function loadChanges() {
   if (!changeItem.value) return
   changeLoading.value = true
   try {
-    const page = await pageStockChanges({
+    const page = await exportablePage(pageStockChanges, {
       itemId: changeItem.value.id,
       pageNum: changePage.pageNum,
       pageSize: changePage.pageSize,

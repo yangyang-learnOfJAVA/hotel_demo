@@ -22,7 +22,7 @@
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新建盘点</el-button>
     </div>
-    <el-table v-loading="loading" :data="rows" stripe>
+    <ExportTable v-loading="loading" :data="rows" stripe export-name="贵重品盘点">
       <el-table-column prop="checkNo" label="单号" min-width="160" />
       <el-table-column label="盘点日期" width="130">
         <template #default="{ row }">{{ row.checkDate || '—' }}</template>
@@ -43,7 +43,7 @@
           <el-button link type="primary" @click="openDiff(row)">差额</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
     <div class="pager">
       <el-pagination
         background
@@ -68,7 +68,7 @@
         <el-input v-model="form.remark" maxlength="255" style="width: 280px" />
       </el-form-item>
     </el-form>
-    <el-table v-loading="itemLoading" :data="drafts" stripe max-height="420">
+    <ExportTable v-loading="itemLoading" :data="drafts" stripe max-height="420" export-name="盘点录入草稿">
       <el-table-column prop="itemName" label="用品" min-width="140" />
       <el-table-column prop="unit" label="单位" width="70" />
       <el-table-column label="当前账面" width="110" align="right">
@@ -96,7 +96,7 @@
           <el-input v-model="row.remark" maxlength="255" />
         </template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
     <el-empty v-if="!itemLoading && !drafts.length" description="还没有贵重品，请先在库存中标记" />
     <template #footer>
       <el-button @click="createVisible = false">取消</el-button>
@@ -106,7 +106,7 @@
 
   <el-dialog v-model="diffVisible" :title="diffTitle" width="760px">
     <p class="note">差额 = 实盘 − 账面，正数为盘盈，负数为盘亏</p>
-    <el-table v-loading="diffLoading" :data="diffs" stripe>
+    <ExportTable v-loading="diffLoading" :data="diffs" stripe :export-name="`${diffTitle || '盘点差额'}`">
       <el-table-column prop="itemName" label="用品" min-width="140" />
       <el-table-column prop="unit" label="单位" width="70" />
       <el-table-column label="账面" width="100" align="right">
@@ -123,11 +123,13 @@
       <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">{{ row.remark || '—' }}</template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
+import { exportablePage } from '@/utils/listExport'
+import ExportTable from '@/components/ExportTable.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createCheck, listCheckDiffs, pageChecks, pageStocks } from '@/api/inventory'
@@ -178,7 +180,7 @@ function formatPreview(row: DraftLine) {
 async function load() {
   loading.value = true
   try {
-    const page = await pageChecks({
+    const page = await exportablePage(pageChecks, {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
       beginDate: range.value?.[0],

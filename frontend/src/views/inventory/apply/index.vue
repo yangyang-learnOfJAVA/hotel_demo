@@ -18,7 +18,7 @@
       </el-form-item>
     </el-form>
 
-    <el-table v-loading="loading" :data="rows" stripe>
+    <ExportTable v-loading="loading" :data="rows" stripe export-name="申领备案">
       <el-table-column prop="applyNo" label="单号" min-width="180" />
       <el-table-column label="申领人" min-width="110">
         <template #default="{ row }">{{ row.applicantName || '—' }}</template>
@@ -56,7 +56,7 @@
           <el-button link type="primary" @click="openDetail(row)">详情</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
     <div class="pager">
       <el-pagination
         background
@@ -85,7 +85,7 @@
         <el-input v-model="purpose" maxlength="255" placeholder="例如：冷菜间日常领用" />
       </el-form-item>
     </el-form>
-    <el-table :data="lines" border>
+    <ExportTable :data="lines" border>
       <el-table-column label="用品" min-width="260">
         <template #default="{ row, $index }">
           <el-select v-model="row.itemId" filterable placeholder="选择用品" style="width: 100%">
@@ -108,7 +108,7 @@
           <el-button link type="danger" :disabled="lines.length === 1" @click="lines.splice($index, 1)">移除</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </ExportTable>
     <el-button class="add-line" @click="lines.push({ itemId: null, applyQty: 1 })">添加一行</el-button>
     <template #footer>
       <el-button @click="createVisible = false">取消</el-button>
@@ -149,18 +149,20 @@
       />
 
       <h4 class="lines-title">申领明细</h4>
-      <el-table :data="detail.lines || []" stripe>
+    <ExportTable :data="detail.lines || []" stripe :export-name="`申领明细-${detail.applyNo || ''}`">
         <el-table-column prop="itemName" label="用品" min-width="160" />
         <el-table-column prop="unit" label="单位" width="80" />
         <el-table-column label="数量" width="100" align="right">
           <template #default="{ row }"><span class="num">{{ formatQty(row.applyQty) }}</span></template>
         </el-table-column>
-      </el-table>
+      </ExportTable>
     </template>
   </el-drawer>
 </template>
 
 <script setup lang="ts">
+import { exportablePage } from '@/utils/listExport'
+import ExportTable from '@/components/ExportTable.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ApprovalSteps from '../components/ApprovalSteps.vue'
@@ -233,7 +235,7 @@ async function loadItems() {
 async function load() {
   loading.value = true
   try {
-    const page = await pageApplies({
+    const page = await exportablePage(pageApplies, {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
       applicantName: query.applicantName.trim() || undefined,
