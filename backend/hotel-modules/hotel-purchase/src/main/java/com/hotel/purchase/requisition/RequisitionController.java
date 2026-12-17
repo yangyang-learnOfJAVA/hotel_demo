@@ -59,8 +59,8 @@ public class RequisitionController {
     }
 
     @GetMapping("/board")
-    public R<KitchenBoard> board() {
-        return R.ok(kitchenRequisitionService.board());
+    public R<KitchenBoard> board(@RequestParam(required = false) String knownUpdatedAt) {
+        return R.ok(kitchenRequisitionService.board(knownUpdatedAt));
     }
 
     @GetMapping("/catalog")
@@ -73,8 +73,9 @@ public class RequisitionController {
     }
 
     @PostMapping("/submit")
-    public R<KitchenBoard> submit(@RequestBody SubmitRequest request) {
-        return R.ok(kitchenRequisitionService.submit(request));
+    public R<KitchenBoard> submit(@RequestBody SubmitRequest request,
+                                  @RequestParam(defaultValue = "true") boolean includeBoard) {
+        return R.ok(kitchenRequisitionService.submit(request, includeBoard));
     }
 
     @PostMapping("/approve")

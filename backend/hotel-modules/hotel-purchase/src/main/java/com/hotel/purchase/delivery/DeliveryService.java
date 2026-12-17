@@ -91,11 +91,8 @@ public class DeliveryService {
         String wantedDate = text(date);
         String wanted = matchKey(text(keyword));
         List<DeliveryMatchInfo> matches = new ArrayList<>();
-        for (DeliveryMatchInfo candidate : approvedCandidates()) {
+        for (DeliveryMatchInfo candidate : approvedCandidates(wantedDate)) {
             if (candidate.getQuantity().signum() == 0) continue;
-            if (!wantedDate.isEmpty() && !wantedDate.equals(candidate.getDate())) {
-                continue;
-            }
             if (!wanted.isEmpty() && matchScore(candidate.getItemName(), wanted) < 0) {
                 continue;
             }
@@ -241,9 +238,20 @@ public class DeliveryService {
         LocalDate deliveryDate = requireDate(request.getDeliveryDate());
         checkDuplicateConfirmed(supplier, deliveryNo, existing.getId());
         List<DeliveryLineRequest> rawLines = request.getLines() == null ? List.of() : request.getLines();
+        Set<String> entryIds = new HashSet<>();
+        for (DeliveryLineRequest line : rawLines) {
+            if (line == null || line.getMatches() == null) continue;
+            for (DeliveryLineMatchRequest match : line.getMatches()) {
+                if (match != null && StringUtils.hasText(match.getEntryId())) {
+                    entryIds.add(text(match.getEntryId()));
+                }
+            }
+        }
+        Map<String, DeliveryMatchInfo> candidates = approvedCandidates(entryIds);
+        List<UnitFactor> factors = candidates.isEmpty() ? List.of() : loadUnitConversions();
         List<DeliveryLineRequest> lines = new ArrayList<>();
         for (int index = 0; index < rawLines.size(); index++) {
-            lines.add(normalizeLine(rawLines.get(index), index + 1));
+            lines.add(normalizeLine(rawLines.get(index), index + 1, candidates, factors));
         }
         BigDecimal total = totalOf(lines);
         Actor actor = actor();
@@ -294,10 +302,12 @@ public class DeliveryService {
         }
         checkDuplicateConfirmed(supplier, deliveryNo, id);
         // Use one lock order across bills that match the same requisitions.
-        delivery.getLines().stream().flatMap(line -> line.getMatches().stream())
-                .map(DeliveryLineMatch::getEntryId).distinct().sorted()
-                .forEach(entryId -> jdbc.queryForList(
-                        "SELECT id FROM pur_req_entry WHERE id = ? FOR UPDATE", String.class, entryId));
+        List<String> entryIds = delivery.getLines().stream().flatMap(line -> line.getMatches().stream())
+                .map(DeliveryLineMatch::getEntryId).distinct().sorted().toList();
+        for (String entryId : entryIds) {
+            jdbc.queryForList("SELECT id FROM pur_req_entry WHERE id = ? FOR UPDATE", String.class, entryId);
+        }
+        Map<String, DeliveryMatchInfo> candidates = approvedCandidates(new HashSet<>(entryIds));
         Map<String, BigDecimal> currentQty = new LinkedHashMap<>();
         Map<String, BigDecimal> currentAmount = new LinkedHashMap<>();
         for (int index = 0; index < delivery.getLines().size(); index++) {
@@ -321,7 +331,7 @@ public class DeliveryService {
                 if (match.getAmount() == null) {
                     throw bad("第 " + (index + 1) + " 行：匹配的金额分摊缺失，请重新保存送货单");
                 }
-                DeliveryMatchInfo candidate = findApprovedCandidate(match.getEntryId());
+                DeliveryMatchInfo candidate = candidates.get(match.getEntryId());
                 if (candidate == null || candidate.getQuantity().signum() == 0) {
                     throw bad("第 " + (index + 1) + " 行：匹配的申报不可用，请重新核对减量及审核状态");
                 }
@@ -374,7 +384,7 @@ public class DeliveryService {
 
     private DeliveryBoard board(Long selectedId) {
         DeliveryBoard board = new DeliveryBoard();
-        board.setDeliveries(loadDeliveries());
+        board.setDeliveries(loadDeliveries(null));
         board.setUnitConversions(loadUnitConversions());
         board.setSuppliers(jdbc.query("""
                         SELECT supplier_name FROM md_supplier
@@ -386,21 +396,19 @@ public class DeliveryService {
         return board;
     }
 
-    private List<DeliveryView> loadDeliveries() {
+    private List<DeliveryView> loadDeliveries(Long deliveryId) {
+        Object[] params = deliveryId == null ? new Object[0] : new Object[]{deliveryId};
         List<DeliveryView> deliveries = jdbc.query("""
                         SELECT id, delivery_no, delivery_date, supplier_name, customer_name, total_amount,
                                attach_url, raw_text, recognition_note, confidence, status, remark,
                                create_by, create_time, confirmed_by, confirmed_at
                         FROM pur_delivery
                         WHERE deleted = 0
-                        ORDER BY CASE WHEN status = 'DRAFT' THEN 0 ELSE 1 END, create_time DESC, id DESC
-                        """, (rs, rowNum) -> mapDelivery(rs));
+                        """ + (deliveryId == null ? "" : " AND id = ?")
+                        + " ORDER BY CASE WHEN status = 'DRAFT' THEN 0 ELSE 1 END, create_time DESC, id DESC",
+                (rs, rowNum) -> mapDelivery(rs), params);
         if (deliveries.isEmpty()) {
             return deliveries;
-        }
-        Map<String, DeliveryMatchInfo> candidates = new HashMap<>();
-        for (DeliveryMatchInfo candidate : approvedCandidates()) {
-            candidates.put(candidate.getId(), candidate);
         }
         Map<Long, DeliveryView> byId = new HashMap<>();
         for (DeliveryView delivery : deliveries) {
@@ -410,10 +418,11 @@ public class DeliveryService {
         jdbc.query("""
                         SELECT id, delivery_id, line_no, product_name, unit, qty, unit_price, amount, remark_line,
                                match_type
-                        FROM pur_delivery_line
-                        WHERE deleted = 0
-                        ORDER BY delivery_id, line_no, id
-                        """, rs -> {
+                        FROM pur_delivery_line l
+                        WHERE l.deleted = 0 AND EXISTS (
+                            SELECT 1 FROM pur_delivery d WHERE d.id=l.delivery_id AND d.deleted=0)
+                        """ + (deliveryId == null ? "" : " AND l.delivery_id = ?")
+                        + " ORDER BY delivery_id, line_no, id", rs -> {
             DeliveryView delivery = byId.get(rs.getLong("delivery_id"));
             if (delivery == null) {
                 return;
@@ -431,14 +440,16 @@ public class DeliveryService {
             line.setMatchType(rs.getString("match_type") == null ? "UNMATCHED" : rs.getString("match_type"));
             delivery.getLines().add(line);
             lineById.put(line.getId(), line);
-        });
+        }, params);
+        Set<String> matchedIds = new HashSet<>();
         jdbc.query("""
                         SELECT m.id, m.delivery_line_id, m.entry_id, m.received_qty, m.received_unit, m.amount
                         FROM pur_delivery_match m
                         JOIN pur_delivery_line l ON l.id = m.delivery_line_id
+                        JOIN pur_delivery d ON d.id=l.delivery_id AND d.deleted=0
                         WHERE l.deleted = 0
-                        ORDER BY m.id
-                        """, rs -> {
+                        """ + (deliveryId == null ? "" : " AND l.delivery_id = ?")
+                        + " ORDER BY m.id", rs -> {
             DeliveryLineView line = lineById.get(rs.getLong("delivery_line_id"));
             if (line == null) {
                 return;
@@ -449,12 +460,14 @@ public class DeliveryService {
             match.setReceivedQty(plain(rs.getBigDecimal("received_qty")));
             match.setReceivedUnit(rs.getString("received_unit"));
             match.setAmount(plain(rs.getBigDecimal("amount")));
-            match.setEntry(candidates.get(match.getEntryId()));
+            matchedIds.add(match.getEntryId());
             line.getMatches().add(match);
-        });
+        }, params);
+        Map<String, DeliveryMatchInfo> candidates = approvedCandidates(matchedIds);
         for (DeliveryView delivery : deliveries) {
             for (DeliveryLineView line : delivery.getLines()) {
                 if (!line.getMatches().isEmpty()) {
+                    line.getMatches().forEach(match -> match.setEntry(candidates.get(match.getEntryId())));
                     line.setMatchType("REQ");
                 } else if (!"EXTRA".equals(line.getMatchType())) {
                     line.setMatchType("UNMATCHED");
@@ -485,18 +498,35 @@ public class DeliveryService {
         return delivery;
     }
 
-    private List<DeliveryMatchInfo> approvedCandidates() {
-        return jdbc.query(CANDIDATE_SELECT + " ORDER BY biz_date DESC, submitted_at DESC, id",
-                (rs, rowNum) -> mapCandidate(rs));
+    private List<DeliveryMatchInfo> approvedCandidates(String date) {
+        String select = CANDIDATE_SELECT;
+        Object[] params = new Object[0];
+        if (!date.isEmpty()) {
+            if (!date.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                return List.of();
+            }
+            try {
+                params = new Object[]{LocalDate.parse(date)};
+            } catch (DateTimeParseException invalid) {
+                return List.of();
+            }
+            select = select.replace("WHERE deleted=0 AND status='approved'",
+                    "WHERE deleted=0 AND status='approved' AND biz_date=?");
+        }
+        return jdbc.query(select + " ORDER BY biz_date DESC, submitted_at DESC, id",
+                (rs, rowNum) -> mapCandidate(rs), params);
     }
 
-    private DeliveryMatchInfo findApprovedCandidate(String id) {
-        if (!StringUtils.hasText(id)) {
-            return null;
+    private Map<String, DeliveryMatchInfo> approvedCandidates(Set<String> ids) {
+        Map<String, DeliveryMatchInfo> candidates = new HashMap<>();
+        if (!ids.isEmpty()) {
+            String marks = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+            jdbc.query(CANDIDATE_SELECT + " AND id IN (" + marks + ")", rs -> {
+                DeliveryMatchInfo candidate = mapCandidate(rs);
+                candidates.put(candidate.getId(), candidate);
+            }, ids.toArray());
         }
-        List<DeliveryMatchInfo> rows = jdbc.query(CANDIDATE_SELECT + " AND id = ?",
-                (rs, rowNum) -> mapCandidate(rs), id);
-        return rows.isEmpty() ? null : rows.get(0);
+        return candidates;
     }
 
     private DeliveryMatchInfo mapCandidate(ResultSet rs) throws SQLException {
@@ -559,7 +589,8 @@ public class DeliveryService {
         return lines;
     }
 
-    private DeliveryLineRequest normalizeLine(DeliveryLineRequest raw, int displayedNo) {
+    private DeliveryLineRequest normalizeLine(DeliveryLineRequest raw, int displayedNo,
+                                              Map<String, DeliveryMatchInfo> candidates, List<UnitFactor> factors) {
         if (raw == null) {
             throw bad("第 " + displayedNo + " 行明细为空");
         }
@@ -621,13 +652,13 @@ public class DeliveryService {
             if (entryId.isEmpty() || !seen.add(entryId)) {
                 throw bad("第 " + displayedNo + " 行：同一申报不能重复匹配");
             }
-            DeliveryMatchInfo candidate = findApprovedCandidate(entryId);
+            DeliveryMatchInfo candidate = candidates.get(entryId);
             if (candidate == null) {
                 throw bad("第 " + displayedNo + " 行：匹配的申报不可用，请重新核对减量及审核状态");
             }
             BigDecimal received = source.getReceivedQty();
             if (received == null && rawMatches.size() == 1) {
-                received = convert(line.getQty(), line.getUnit(), candidate.getUnit());
+                received = convert(line.getQty(), line.getUnit(), candidate.getUnit(), factors);
             }
             if (received == null || received.signum() <= 0) {
                 throw bad("第 " + displayedNo + " 行：请为匹配的申报填写计收数量（" + candidate.getUnit() + "）");
@@ -641,7 +672,7 @@ public class DeliveryService {
             match.setReceivedQty(plain(received));
             match.setReceivedUnit(candidate.getUnit());
             matches.add(match);
-            weights.add(convert(received, candidate.getUnit(), line.getUnit()));
+            weights.add(convert(received, candidate.getUnit(), line.getUnit(), factors));
         }
 
         boolean weightsKnown = true;
@@ -729,8 +760,7 @@ public class DeliveryService {
         if (!"DRAFT".equals(statuses.get(0))) {
             throw bad("已实收的送货单不能修改或删除");
         }
-        DeliveryView delivery = loadDeliveries().stream()
-                .filter(item -> id.equals(item.getId())).findFirst().orElse(null);
+        DeliveryView delivery = loadDeliveries(id).stream().findFirst().orElse(null);
         if (delivery == null) {
             throw bad("送货单不存在");
         }
@@ -841,7 +871,7 @@ public class DeliveryService {
                 clip(supplier, 128), actor, clip(supplier, 128));
     }
 
-    private BigDecimal convert(BigDecimal qty, String fromUnit, String toUnit) {
+    private BigDecimal convert(BigDecimal qty, String fromUnit, String toUnit, List<UnitFactor> factors) {
         if (qty == null || fromUnit == null || toUnit == null) {
             return null;
         }
@@ -850,7 +880,7 @@ public class DeliveryService {
         if (from.equalsIgnoreCase(to)) {
             return qty;
         }
-        for (UnitFactor factor : loadUnitConversions()) {
+        for (UnitFactor factor : factors) {
             if (from.equalsIgnoreCase(factor.getFromUnit()) && to.equalsIgnoreCase(factor.getToUnit())) {
                 return qty.multiply(factor.getFactor());
             }

@@ -141,16 +141,23 @@ public class InventoryApprovalService {
 
     public InventoryApprovalBoard board(String businessType) {
         Actor actor = actor();
-        List<InventoryApprovalFlow> flows;
+        List<String> filters = new ArrayList<>();
+        List<Object> args = new ArrayList<>();
         if (StringUtils.hasText(businessType)) {
-            flows = loadFlows(false, "WHERE f.business_type = ?", businessType.trim());
-        } else {
-            flows = loadFlows(false, null);
+            filters.add("f.business_type = ?");
+            args.add(businessType.trim());
         }
-        for (InventoryApprovalFlow flow : flows) {
-            annotate(flow, actor);
+        if (!"ADMIN".equals(actor.roleCode()) && !"BUYER".equals(actor.roleCode())) {
+            filters.add("""
+                    (f.applicant_id = ? OR EXISTS (SELECT 1 FROM inv_approval_cc c
+                        WHERE c.flow_id = f.id AND c.recipient_id = ?))
+                    """);
+            args.add(actor.id());
+            args.add(actor.id());
         }
-        flows.removeIf(flow -> !visible(flow, actor));
+        String filter = filters.isEmpty() ? null : "WHERE " + String.join(" AND ", filters);
+        List<InventoryApprovalFlow> flows = loadFlows(false, filter, args.toArray());
+        flows.forEach(flow -> annotate(flow, actor));
         InventoryApprovalBoard board = new InventoryApprovalBoard();
         board.setRole(actor.roleCode());
         board.setAccountId(actor.id());
@@ -166,7 +173,11 @@ public class InventoryApprovalService {
             return null;
         }
         List<InventoryApprovalFlow> flows = loadFlows(false, "WHERE f.id = ?", flowId.trim());
-        return flows.isEmpty() ? null : annotated(flowId.trim());
+        InventoryApprovalFlow flow = flows.isEmpty() ? null : flows.get(0);
+        if (flow != null) {
+            annotate(flow, actor());
+        }
+        return flow;
     }
 
     public InventoryApprovalFlow findForBusiness(String businessType, Long businessId) {
@@ -303,16 +314,6 @@ public class InventoryApprovalService {
             step.setApproverRoleName(roleName(step.getApproverRole()));
             step.setActionable(actionable && Objects.equals(step.getStepNo(), flow.getCurrentStep()));
         }
-    }
-
-    private boolean visible(InventoryApprovalFlow flow, Actor actor) {
-        if ("ADMIN".equals(actor.roleCode()) || "BUYER".equals(actor.roleCode())) {
-            return true;
-        }
-        if (Objects.equals(actor.id(), flow.getApplicantId())) {
-            return true;
-        }
-        return flow.getCcs().stream().anyMatch(cc -> Objects.equals(cc.getRecipientId(), actor.id()));
     }
 
     private List<InventoryApprovalFlow> loadFlows(boolean lock, String filter, Object... params) {

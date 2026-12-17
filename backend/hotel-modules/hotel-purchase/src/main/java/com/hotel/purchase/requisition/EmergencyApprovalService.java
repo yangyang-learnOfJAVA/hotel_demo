@@ -57,11 +57,20 @@ public class EmergencyApprovalService {
         account.setDepartment(actor.department());
         board.setCurrentAccount(account);
 
-        List<EmergencyFlow> flows = loadFlows();
-        for (EmergencyFlow flow : flows) {
-            annotate(flow, actor);
-        }
-        flows.removeIf(flow -> !visible(flow, actor));
+        List<EmergencyFlow> flows = switch (actor.roleCode()) {
+            case "ADMIN" -> loadFlows("");
+            case "BUYER" -> loadFlows("""
+                    WHERE EXISTS (SELECT 1 FROM pur_emergency_step s
+                        WHERE s.flow_id=f.id AND s.step_no=1 AND s.status='approved')
+                    """);
+            case "WAREHOUSE" -> loadFlows("""
+                    WHERE EXISTS (SELECT 1 FROM pur_emergency_cc c
+                        WHERE c.flow_id=f.id AND c.recipient_id=?)
+                    """, actor.id());
+            case "KITCHEN" -> loadFlows("WHERE f.applicant_account_id=?", actor.id());
+            default -> List.of();
+        };
+        flows.forEach(flow -> annotate(flow, actor));
         board.setFlows(flows);
         return board;
     }
@@ -155,7 +164,7 @@ public class EmergencyApprovalService {
         if (id.isEmpty()) {
             throw bad("缺少审批流程编号");
         }
-        EmergencyFlow flow = loadFlows().stream().filter(f -> id.equals(f.getId())).findFirst().orElse(null);
+        EmergencyFlow flow = loadFlows("WHERE f.id=?", id).stream().findFirst().orElse(null);
         if (flow == null) {
             throw bad("审批流程不存在");
         }
@@ -236,13 +245,13 @@ public class EmergencyApprovalService {
         }
     }
 
-    private List<EmergencyFlow> loadFlows() {
+    private List<EmergencyFlow> loadFlows(String filter, Object... args) {
         Map<String, EmergencyFlow> flows = new LinkedHashMap<>();
         jdbc.query("""
                         SELECT id, biz_date, station_name, applicant_account_id, applicant_name, reason,
                                status, current_step, total_steps, created_at, finished_at, items_json
-                        FROM pur_emergency_flow ORDER BY created_at DESC, id DESC
-                        """, rs -> {
+                        FROM pur_emergency_flow f
+                        """ + filter + " ORDER BY created_at DESC, id DESC", rs -> {
             EmergencyFlow flow = new EmergencyFlow();
             flow.setId(rs.getString("id"));
             flow.setDate(rs.getDate("biz_date").toLocalDate().toString());
@@ -258,15 +267,17 @@ public class EmergencyApprovalService {
             flow.setFinishedAt(stamp(rs, "finished_at"));
             flow.setItems(readItems(rs.getString("items_json")));
             flows.put(flow.getId(), flow);
-        });
+        }, args);
         if (flows.isEmpty()) {
             return new ArrayList<>();
         }
+        String marks = String.join(",", java.util.Collections.nCopies(flows.size(), "?"));
+        Object[] ids = flows.keySet().toArray();
         jdbc.query("""
                         SELECT id, flow_id, step_no, node_name, approver_role, status,
                                approver_name, comment, acted_at
-                        FROM pur_emergency_step ORDER BY flow_id, step_no
-                        """, rs -> {
+                        FROM pur_emergency_step WHERE flow_id IN (
+                        """ + marks + ") ORDER BY flow_id, step_no", rs -> {
             EmergencyFlow flow = flows.get(rs.getString("flow_id"));
             if (flow == null) {
                 return;
@@ -282,11 +293,11 @@ public class EmergencyApprovalService {
             step.setComment(rs.getString("comment"));
             step.setActedAt(stamp(rs, "acted_at"));
             flow.getSteps().add(step);
-        });
+        }, ids);
         jdbc.query("""
                         SELECT id, flow_id, recipient_id, recipient_name, recipient_role, created_at, read_at
-                        FROM pur_emergency_cc ORDER BY id
-                        """, rs -> {
+                        FROM pur_emergency_cc WHERE flow_id IN (
+                        """ + marks + ") ORDER BY id", rs -> {
             EmergencyFlow flow = flows.get(rs.getString("flow_id"));
             if (flow == null) {
                 return;
@@ -300,7 +311,7 @@ public class EmergencyApprovalService {
             cc.setCreatedAt(stamp(rs, "created_at"));
             cc.setReadAt(stamp(rs, "read_at"));
             flow.getCcs().add(cc);
-        });
+        }, ids);
         return new ArrayList<>(flows.values());
     }
 
@@ -316,19 +327,6 @@ public class EmergencyApprovalService {
             step.setActionable(actionable && Objects.equals(step.getStepNo(), flow.getCurrentStep()));
             step.setApproverRoleName(roleName(step.getApproverRole()));
         }
-    }
-
-    private boolean visible(EmergencyFlow flow, Actor actor) {
-        if ("ADMIN".equals(actor.roleCode())) {
-            return true;
-        }
-        if ("BUYER".equals(actor.roleCode())) {
-            return flow.getSteps().stream().anyMatch(step -> step.getStepNo() == 1 && "approved".equals(step.getStatus()));
-        }
-        if ("WAREHOUSE".equals(actor.roleCode())) {
-            return flow.getCcs().stream().anyMatch(cc -> Objects.equals(cc.getRecipientId(), actor.id()));
-        }
-        return "KITCHEN".equals(actor.roleCode()) && String.valueOf(actor.id()).equals(flow.getApplicantAccountId());
     }
 
     private List<HistoryAction> readHistory(String json) {

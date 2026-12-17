@@ -309,8 +309,13 @@ public class StockServiceImpl implements StockService {
                         .eq(status != null, InvStockChangeLog::getStatus, status)
                         .orderByDesc(InvStockChangeLog::getCreateTime)
                         .orderByDesc(InvStockChangeLog::getId));
+        List<Long> flowBusinessIds = page.getRecords().stream()
+                .filter(log -> StringUtils.hasText(log.getFlowId())).map(InvStockChangeLog::getId).toList();
+        Map<Long, InventoryApprovalFlow> flows = approvalService.mapForBusiness(
+                InventoryApprovalService.BUSINESS_STOCK_EDIT, flowBusinessIds);
         for (InvStockChangeLog log : page.getRecords()) {
-            enrichChangeLog(log);
+            log.setChanges(diff(readSnapshot(log.getBeforeJson()), readSnapshot(log.getAfterJson())));
+            log.setFlow(flows.get(log.getId()));
         }
         return Pages.result(page);
     }

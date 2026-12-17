@@ -3,6 +3,7 @@ package com.hotel.purchase.requisition;
 import java.io.IOException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,6 +15,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class KitchenEvents {
     public record Changed() {}
     private final Set<SseEmitter> clients = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean pendingChange = new AtomicBoolean();
 
     @GetMapping(value = "/api/purchase/requisitions/events", produces = "text/event-stream")
     public SseEmitter subscribe() throws IOException {
@@ -35,7 +37,14 @@ public class KitchenEvents {
 
     @TransactionalEventListener
     public void changed(Changed event) {
-        broadcast(true);
+        pendingChange.set(true);
+    }
+
+    @Scheduled(fixedDelay = 250)
+    public void flushChanges() {
+        if (pendingChange.getAndSet(false)) {
+            broadcast(true);
+        }
     }
 
     @Scheduled(fixedDelay = 20000)

@@ -55,6 +55,12 @@ public class KitchenRequisitionService {
         return board(actor());
     }
 
+    public KitchenBoard board(String knownUpdatedAt) {
+        Actor actor = actor();
+        String current = updatedAt();
+        return current.equals(knownUpdatedAt) ? null : board(actor, current);
+    }
+
     public CatalogPage catalog(String department, String category, String keyword, Integer offset, Integer limit) {
         Actor actor = actor();
         String station = catalogDepartment(actor, department);
@@ -97,6 +103,11 @@ public class KitchenRequisitionService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public KitchenBoard submit(SubmitRequest request) {
+        return submit(request, true);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public KitchenBoard submit(SubmitRequest request, boolean includeBoard) {
         Actor actor = actor();
         if (!"employee".equals(actor.role()) || actor.department() == null || request == null || request.getItems() == null) {
             throw deny("当前账号不能提交申报");
@@ -148,7 +159,7 @@ public class KitchenRequisitionService {
             startEmergencyFlow(entryIds, date, actor, emergencyReason, at);
         }
         bump();
-        return board(actor);
+        return includeBoard ? board(actor) : null;
     }
 
     @Transactional
@@ -320,6 +331,10 @@ public class KitchenRequisitionService {
     }
 
     private KitchenBoard board(Actor actor) {
+        return board(actor, updatedAt());
+    }
+
+    private KitchenBoard board(Actor actor, String updatedAt) {
         KitchenBoard board = new KitchenBoard();
         board.setRole(actor.role());
         board.setDepartment(actor.department());
@@ -336,12 +351,10 @@ public class KitchenRequisitionService {
                 (rs, rowNum) -> rs.getString(1)));
         board.setPreciousItems(jdbc.query("SELECT item_name FROM pur_precious_name ORDER BY sort_no, item_name",
                 (rs, rowNum) -> rs.getString(1)));
-        List<KitchenRequisition> entries = loadRequisitions(actor);
-        attachEmergencyInfo(entries);
-        board.setRequisitions(entries);
+        board.setRequisitions(loadRequisitions(actor));
         board.setLosses(loadLosses(actor));
         board.setUrgentPendingByDate(urgentPending(actor));
-        board.setUpdatedAt(updatedAt());
+        board.setUpdatedAt(updatedAt);
         board.setCollection(collectionWindow());
         return board;
     }
@@ -365,28 +378,28 @@ public class KitchenRequisitionService {
     }
 
     private List<KitchenRequisition> loadRequisitions(Actor actor) {
-        if ("employee".equals(actor.role())) {
-            return jdbc.query("""
-                            SELECT * FROM pur_req_entry
-                            WHERE deleted = 0 AND station_name = ?
-                            ORDER BY submitted_at DESC, id DESC
-                            """,
-                    (rs, rowNum) -> mapEntry(rs), actor.department());
-        }
-        if ("buyer".equals(actor.role())) {
-            return jdbc.query("""
-                            SELECT * FROM pur_req_entry
-                            WHERE deleted = 0 AND status = 'approved'
-                            ORDER BY submitted_at DESC, id DESC
-                            """,
-                    (rs, rowNum) -> mapEntry(rs));
-        }
+        String scope = switch (actor.role()) {
+            case "employee" -> " AND e.station_name = ?";
+            case "buyer" -> " AND e.status = 'approved'";
+            default -> "";
+        };
         return jdbc.query("""
-                        SELECT * FROM pur_req_entry
-                        WHERE deleted = 0
-                        ORDER BY submitted_at DESC, id DESC
-                        """,
-                (rs, rowNum) -> mapEntry(rs));
+                        SELECT e.*, f.status AS flow_status, f.current_step AS flow_step,
+                               f.total_steps AS flow_total, s.node_name AS flow_node
+                        FROM pur_req_entry e
+                        LEFT JOIN pur_emergency_flow f ON f.id = e.emergency_flow_id
+                        LEFT JOIN pur_emergency_step s ON s.flow_id = f.id AND s.step_no = f.current_step
+                        WHERE e.deleted = 0
+                        """ + scope + " ORDER BY e.submitted_at DESC, e.id DESC", (rs, rowNum) -> {
+                    KitchenRequisition entry = mapEntry(rs);
+                    if (rs.getString("flow_status") != null) {
+                        entry.setEmergencyFlowStatus(rs.getString("flow_status"));
+                        entry.setEmergencyCurrentStep(rs.getInt("flow_step"));
+                        entry.setEmergencyTotalSteps(rs.getInt("flow_total"));
+                        entry.setEmergencyCurrentStepName(rs.getString("flow_node"));
+                    }
+                    return entry;
+                }, "employee".equals(actor.role()) ? new Object[]{actor.department()} : new Object[0]);
     }
 
     private List<KitchenLoss> loadLosses(Actor actor) {
@@ -401,30 +414,6 @@ public class KitchenRequisitionService {
         }
         return jdbc.query("SELECT * FROM pur_food_loss ORDER BY created_at DESC, id DESC",
                 (rs, rowNum) -> mapLoss(rs));
-    }
-
-    private void attachEmergencyInfo(List<KitchenRequisition> entries) {
-        for (KitchenRequisition entry : entries) {
-            if (entry.getEmergencyFlowId() == null || entry.getEmergencyFlowId().isBlank()) {
-                continue;
-            }
-            List<Object[]> rows = jdbc.query("""
-                            SELECT f.status, f.current_step, f.total_steps, s.node_name
-                            FROM pur_emergency_flow f
-                            LEFT JOIN pur_emergency_step s ON s.flow_id = f.id AND s.step_no = f.current_step
-                            WHERE f.id = ?
-                            """,
-                    (rs, rowNum) -> new Object[]{rs.getString(1), rs.getInt(2), rs.getInt(3), rs.getString(4)},
-                    entry.getEmergencyFlowId());
-            if (rows.isEmpty()) {
-                continue;
-            }
-            Object[] row = rows.get(0);
-            entry.setEmergencyFlowStatus((String) row[0]);
-            entry.setEmergencyCurrentStep((Integer) row[1]);
-            entry.setEmergencyTotalSteps((Integer) row[2]);
-            entry.setEmergencyCurrentStepName((String) row[3]);
-        }
     }
 
     private CollectionWindow collectionWindow() {

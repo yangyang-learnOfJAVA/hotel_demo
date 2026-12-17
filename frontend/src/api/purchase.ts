@@ -362,8 +362,10 @@ export function exportDailyCost(date: string) {
   return request.get<Blob>('/purchase/costs/export', { params: { date }, responseType: 'blob' }).then(res => res.data)
 }
 
-export function fetchKitchenBoard() {
-  return request.get<ApiResult<KitchenBoard>>('/purchase/requisitions/board').then(take)
+export function fetchKitchenBoard(knownUpdatedAt?: string) {
+  return request.get<ApiResult<KitchenBoard | null>>('/purchase/requisitions/board', {
+    params: { knownUpdatedAt },
+  }).then(take)
 }
 
 export function fetchKitchenCatalog(params: { department?: string; category?: string; q?: string; offset?: number; limit?: number }) {
@@ -371,7 +373,9 @@ export function fetchKitchenCatalog(params: { department?: string; category?: st
 }
 
 export function submitKitchen(date: string, items: KitchenLine[], emergencyReason?: string) {
-  return request.post<ApiResult<KitchenBoard>>('/purchase/requisitions/submit', { date, items, emergencyReason }).then(take)
+  return request.post<ApiResult<void>>('/purchase/requisitions/submit', { date, items, emergencyReason }, {
+    params: { includeBoard: false },
+  }).then(take)
 }
 
 export function approveKitchen(ids: string[]) {

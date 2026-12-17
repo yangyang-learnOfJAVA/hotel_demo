@@ -27,7 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.Objects;
 
 /**
@@ -55,7 +58,32 @@ public class SysUserServiceImpl implements SysUserService {
                         .like(StringUtils.hasText(q.getUsername()), SysUser::getUsername, trim(q.getUsername()))
                         .like(StringUtils.hasText(q.getRealName()), SysUser::getRealName, trim(q.getRealName()))
                         .orderByDesc(SysUser::getId));
-        List<UserVO> rows = page.getRecords().stream().map(this::toVo).toList();
+        if (page.getRecords().isEmpty()) {
+            return new PageResult<>(page.getTotal(), List.of());
+        }
+        List<Long> userIds = page.getRecords().stream().map(SysUser::getId).toList();
+        List<Long> stationIds = page.getRecords().stream().map(SysUser::getStationId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, SysStation> stations = stationIds.isEmpty() ? Map.of()
+                : stationMapper.selectBatchIds(stationIds).stream()
+                        .collect(Collectors.toMap(SysStation::getId, station -> station));
+        Map<Long, List<Long>> rolesByUser = userRoleMapper.selectList(Wrappers.<SysUserRole>lambdaQuery()
+                        .in(SysUserRole::getUserId, userIds).orderByAsc(SysUserRole::getId))
+                .stream().collect(Collectors.groupingBy(SysUserRole::getUserId,
+                        Collectors.mapping(SysUserRole::getRoleId, Collectors.toList())));
+        Map<Long, SysRole> activeRoles = roleMapper.selectList(Wrappers.<SysRole>lambdaQuery()
+                        .eq(SysRole::getStatus, 1)).stream()
+                .collect(Collectors.toMap(SysRole::getId, role -> role));
+        SysRole kitchen = activeRoles.values().stream()
+                .filter(role -> "KITCHEN".equals(role.getRoleCode())).findFirst().orElse(null);
+        Comparator<SysRole> roleOrder = Comparator.comparing(SysRole::getSortNo).thenComparing(SysRole::getId);
+        List<UserVO> rows = page.getRecords().stream().map(user -> {
+            List<Long> roleIds = rolesByUser.getOrDefault(user.getId(), List.of());
+            List<String> roles = roleIds.stream().map(activeRoles::get).filter(Objects::nonNull)
+                    .sorted(roleOrder).map(SysRole::getRoleCode).toList();
+            SysStation station = user.getStationId() == null ? null : stations.get(user.getStationId());
+            return toVo(user, station, roles, roleIds, kitchen);
+        }).toList();
         return new PageResult<>(page.getTotal(), rows);
     }
 
@@ -208,6 +236,18 @@ public class SysUserServiceImpl implements SysUserService {
     }
 
     private UserVO toVo(SysUser user) {
+        SysStation station = user.getStationId() == null ? null : stationMapper.selectById(user.getStationId());
+        List<String> roles = userMapper.selectRoleCodesByUserId(user.getId());
+        List<Long> roleIds = userRoleMapper.selectList(Wrappers.<SysUserRole>lambdaQuery()
+                        .eq(SysUserRole::getUserId, user.getId()).orderByAsc(SysUserRole::getId))
+                .stream().map(SysUserRole::getRoleId).toList();
+        SysRole kitchen = user.getStationId() != null && List.of("APPLICANT").equals(roles)
+                ? roleMapper.selectOne(Wrappers.<SysRole>lambdaQuery()
+                        .eq(SysRole::getRoleCode, "KITCHEN").eq(SysRole::getStatus, 1)) : null;
+        return toVo(user, station, roles, roleIds, kitchen);
+    }
+
+    private UserVO toVo(SysUser user, SysStation station, List<String> roles, List<Long> roleIds, SysRole kitchen) {
         UserVO vo = new UserVO();
         vo.setId(user.getId());
         vo.setUsername(user.getUsername());
@@ -217,20 +257,11 @@ public class SysUserServiceImpl implements SysUserService {
         vo.setStatus(user.getStatus());
         vo.setRemark(user.getRemark());
         vo.setCreateTime(user.getCreateTime());
-        if (user.getStationId() != null) {
-            SysStation station = stationMapper.selectById(user.getStationId());
-            vo.setStationName(station == null ? null : station.getStationName());
-        }
-        List<String> roles = userMapper.selectRoleCodesByUserId(user.getId());
+        vo.setStationName(station == null ? null : station.getStationName());
         vo.setRoles(roles == null ? List.of() : roles);
-        vo.setRoleIds(userRoleMapper.selectList(Wrappers.<SysUserRole>lambdaQuery()
-                        .eq(SysUserRole::getUserId, user.getId())
-                        .orderByAsc(SysUserRole::getId))
-                .stream().map(SysUserRole::getRoleId).toList());
+        vo.setRoleIds(roleIds);
         // 兼容早期以申领人和出品岗位表示厨房员工的账号，保存后转为独立角色。
         if (user.getStationId() != null && List.of("APPLICANT").equals(roles)) {
-            SysRole kitchen = roleMapper.selectOne(Wrappers.<SysRole>lambdaQuery()
-                    .eq(SysRole::getRoleCode, "KITCHEN").eq(SysRole::getStatus, 1));
             vo.setRoles(kitchen == null ? List.of() : List.of("KITCHEN"));
             vo.setRoleIds(kitchen == null ? List.of() : List.of(kitchen.getId()));
         }

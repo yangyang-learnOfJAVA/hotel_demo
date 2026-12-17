@@ -716,7 +716,8 @@ async function refresh(silent = false) {
   polling = true
   if (!silent) loading.value = true
   try {
-    const board = await fetchKitchenBoard()
+    const board = await fetchKitchenBoard(silent ? data.value?.updatedAt : undefined)
+    if (!board) return
     if (silent && data.value?.updatedAt === board.updatedAt) return
     if (silent && data.value && board.role === 'employee') {
       const prior = new Map(data.value.requisitions.map(item => [item.id, item.status]))
@@ -839,7 +840,7 @@ async function submitDrafts() {
   if (urgent && !urgentReason) return ElMessage.warning('已过常规收集截止时间，请填写紧急原因')
   submitting.value = true
   try {
-    data.value = await submitKitchen(dateFilter.value, drafts.value.map((draft) => ({
+    await submitKitchen(dateFilter.value, drafts.value.map((draft) => ({
       category: draft.material.category,
       itemName: draft.material.itemName,
       unit: draft.material.unit,
@@ -854,6 +855,7 @@ async function submitDrafts() {
     } else {
       ElMessage.success(`已提交 ${amount} 项，管理端会看到待审核记录`)
       router.push({ name: 'purchase-requisition-sheet' })
+      void refresh()
     }
   } catch {
     /* 拦截器已提示 */
