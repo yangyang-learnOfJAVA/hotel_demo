@@ -19,7 +19,7 @@ export function useLocalSpeech(append: (text: string) => void, warn: (text: stri
   const seconds = ref(0)
   const busy = computed(() => phase.value !== 'idle')
   const label = computed(() => ({
-    idle: '本地语音输入', asking: '等待麦克风授权', listening: '停止录音 · ' + seconds.value + ' 秒', processing: '本地识别中'
+    idle: '语音输入', asking: '等待麦克风授权', listening: '停止录音 · ' + seconds.value + ' 秒', processing: '本地识别中'
   })[phase.value])
   let generation = 0
   let recorder: MediaRecorder | undefined

@@ -154,8 +154,9 @@
                 <label>食材名称
                   <el-autocomplete v-model="materialSearch" style="width:100%" clearable maxlength="128"
                     :fetch-suggestions="suggestMaterials" placeholder="搜索或直接输入新食材" @select="chooseMaterial">
-                    <template #default="{ item }">{{ item.value }} · {{ item.category }} · {{ item.unit }}</template>
+                    <template #default="{ item }">{{ materialNameLabel(item.value) }} · {{ item.category }} · {{ item.unit }}</template>
                   </el-autocomplete>
+                  <small v-if="abaloneGrade(materialSearch)">「{{ abaloneGrade(materialSearch) }}」是规格，请另填申购数量。</small>
                 </label>
                 <label>类别
                   <el-select v-model="selectedCategory" filterable allow-create default-first-option placeholder="选择或输入类别">
@@ -164,6 +165,7 @@
                 </label>
                 <label>申购数量
                   <el-input v-model="quantityInput" placeholder="例如 3 或 -2（减量）" />
+                  <small v-if="quantityInput.trim() && !validRequisitionQuantity(quantity(quantityInput))" class="warn">请输入非零数量，最多 15 位整数和 3 位小数。</small>
                 </label>
                 <label>单位
                   <el-input v-model="unitInput" maxlength="32" placeholder="例如 斤、个、份" />
@@ -199,7 +201,7 @@
                     <div class="name-options">
                       <el-button v-for="(candidate, candidateIndex) in materialSuggestions(draft.material.itemName, catalog)"
                         :key="candidateIndex" size="small" @click="correctDraft(draft, candidate)">
-                        {{ candidate.itemName }} · {{ candidate.category }}（保留 {{ draft.material.unit }}）
+                        {{ materialNameLabel(candidate.itemName) }} · {{ candidate.category }}（保留 {{ draft.material.unit }}）
                       </el-button>
                       <el-button size="small" @click="draft.editing = true">手动修改</el-button>
                       <el-button size="small" @click="draft.confirmedName = draft.material.itemName">确认使用原品名</el-button>
@@ -556,6 +558,13 @@ const selectedMaterial = computed(() => {
   const unit = unitInput.value.trim()
   return itemName && category && unit ? { itemName, category, unit } : null
 })
+function abaloneGrade(name: string) {
+  return name.normalize('NFKC').trim().match(/^(\d+头)鲍鱼$/)?.[1]
+}
+function materialNameLabel(name: string) {
+  const grade = abaloneGrade(name)
+  return grade ? `鲍鱼（${grade}规格）` : name
+}
 function suggestMaterials(query: string, done: (items: object[]) => void) {
   const matches = query.trim() ? materialSuggestions(query, catalog.value, 60) : catalog.value.slice(0, 60)
   done(matches.map(m => ({ ...m, value: m.itemName })))
@@ -786,6 +795,8 @@ function parseNatural() {
   recognitionWarning.value = [
     corrections.length ? '已按重量纠正 ' + corrections.join('、') + '，请核对清单' : '',
     failures.length ? '未加入清单，请分行核对品名、数量和单位：' + failures.join('、') : '',
+    failures.some(text => /[0-9零〇一二两三四五六七八九十百千]+头鲍鱼/.test(text))
+      ? '鲍鱼规格和申购数量请分别填写，例如“10头鲍鱼 6 个”或“鲍鱼 10 个”' : '',
   ].filter(Boolean).join(' · ')
   if (!results.length) return ElMessage.warning(failures.length ? '请核对输入框内的内容' : '请先输入申报内容')
   const dateHint = naturalText.value.match(/后天|明天/)

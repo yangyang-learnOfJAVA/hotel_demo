@@ -23,3 +23,8 @@ for (const input of ['白菜-2斤', '白菜减两斤', '减少两斤白菜', '�
   assert.deepEqual(parseOrder(input).items, [{ itemName: '白菜', quantity: -2, unit: '斤' }], input)
 }
 assert.deepEqual(parseOrder('白菜0斤').items, [])
+
+assert.deepEqual(parseOrder('十头鲍鱼六个').items, [{ itemName: '10头鲍鱼', quantity: 6, unit: '个' }])
+assert.deepEqual(parseOrder('10头鲍鱼').failures, ['10头鲍鱼'])
+assert.deepEqual(parseOrder('鲍鱼10个').items, [{ itemName: '鲍鱼', quantity: 10, unit: '个' }])
+assert.deepEqual(parseOrder('10头鲍鱼0.0001个').items, [])

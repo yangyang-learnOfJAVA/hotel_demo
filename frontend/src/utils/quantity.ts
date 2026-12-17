@@ -26,13 +26,18 @@ export function quantity(input: string): number {
 }
 
 export function validRequisitionQuantity(value: number) {
-  return Number.isFinite(value) && value !== 0
+  return Number.isFinite(value) && value !== 0 && Math.abs(value) < 1e15
+    && /^-?\d+(?:\.\d{1,3})?$/.test(String(value))
 }
 
 const measure = /((?:减少|减|[-−负])?(?:\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百千点]+|半))(公斤|千克|毫升|kg|ml|斤儿|斤|金(?!针菇|枪鱼|桔|橘|瓜)|克|个|只|箱|包|条|把|棵|瓶|盒|份|袋|桶|件|块|根|颗|盘|升|头(?!鲍)|板|筐|框|打|扎|支|g)/gi
 
 function cleanName(text: string) {
-  return text.replace(/^(?:还有|以及|再要|再来|和(?!牛)|再|要|的)+/, '').replace(/(?:需要|要|以及|和|再)$/, '')
+  const name = text.replace(/^(?:还有|以及|再要|再来|和(?!牛)|再|要|的)+/, '').replace(/(?:需要|要|以及|和|再)$/, '')
+  return name.replace(/^([零〇一二两三四五六七八九十百千]+)头(?=鲍鱼)/, (original, grade: string) => {
+    const size = quantity(grade)
+    return Number.isInteger(size) && size > 0 ? size + '头' : original
+  })
 }
 
 export function parseOrder(text: string) {
