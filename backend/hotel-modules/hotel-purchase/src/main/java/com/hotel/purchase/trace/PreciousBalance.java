@@ -33,7 +33,14 @@ public final class PreciousBalance {
         };
     }
 
+    record Blocker(Set<String> items, LocalDate date, String reason) { }
+
     static List<Row> calculate(List<Movement> movements, LocalDate end, boolean unresolved) {
+        return calculate(movements, end, unresolved
+                ? List.of(new Blocker(Set.of(), end, "存在尚未核对的到货")) : List.of());
+    }
+
+    static List<Row> calculate(List<Movement> movements, LocalDate end, List<Blocker> blockers) {
         Map<String, List<Movement>> groups = new TreeMap<>();
         movements.stream().filter(m -> !m.date().isAfter(end)).forEach(m ->
                 groups.computeIfAbsent(m.item() + "\u0000" + unit(m.unit()), k -> new ArrayList<>()).add(m));
@@ -61,10 +68,13 @@ public final class PreciousBalance {
                     default -> { }
                 }
             }
+            var relevant = blockers.stream().filter(b -> !b.date().isBefore(start) && !b.date().isAfter(end)
+                    && (b.items().isEmpty() || b.items().contains(first.item()))).toList();
+            boolean unresolved = !relevant.isEmpty();
             BigDecimal total = opening == null ? null : opening.add(receipt);
             BigDecimal remaining = total == null || unresolved ? null : total.subtract(usage).subtract(loss);
             String note = opening == null ? "请导入该食材及单位的全店期初；当前消耗展示所选日" : unresolved
-                    ? "期间有未分类、关联歧义或计量不完整的到货，请核对后计算剩余" : remaining.signum() < 0
+                    ? "待核对：" + relevant.stream().map(Blocker::reason).distinct().collect(java.util.stream.Collectors.joining("；")) : remaining.signum() < 0
                     ? "账面剩余为负，请核查期初及到货、使用、报损是否漏记或重复" : "按已登记流水推算，非实盘；请确认期间流水完整";
             rows.add(new Row(first.item(), unit(first.unit()), start.toString(), opening, receipt, total, usage, loss, remaining, note, details.stream().sorted(Comparator.comparing(Detail::occurredAt).reversed()).toList()));
         }

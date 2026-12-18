@@ -110,6 +110,14 @@ class PreciousTraceServiceTest {
     }
 
     @Test
+    void knownOrdinaryExtraArrivalsDoNotBlockPreciousBalances() {
+        assertFalse(PreciousTraceService.unclassified(receipt("上海青", List.of()), Set.of("上海青")));
+        assertFalse(PreciousTraceService.unclassified(receipt("西兰花", List.of()), Set.of("西兰花")));
+        assertTrue(PreciousTraceService.unclassified(receipt("未知食材", List.of()), Set.of("上海青")));
+        assertTrue(PreciousTraceService.unclassified(receipt("上海青", Arrays.asList((String) null)), Set.of("上海青")));
+    }
+
+    @Test
     void unknownConfirmedNamesAreReportedAsMissingCoverage() {
         login("BUYER");
         when(jdbc.query(contains("pur_precious_name"), org.mockito.ArgumentMatchers.<RowMapper<String>>any())).thenReturn(List.of("三文鱼"));

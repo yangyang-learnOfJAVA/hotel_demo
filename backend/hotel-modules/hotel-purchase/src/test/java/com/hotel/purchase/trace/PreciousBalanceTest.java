@@ -48,4 +48,16 @@ class PreciousBalanceTest {
                 m("斤", "4", 18, "OPENING")), end, false).get(0);
         assertNull(row.remaining());
     }
+    @Test void mappingIssueOnlyBlocksAffectedItemWithinItsOpeningPeriod() {
+        var data = List.of(m("公斤", "5", 17, "OPENING"),
+                new PreciousBalance.Movement("鲍鱼", "个", new BigDecimal("10"), end.minusDays(1), "OPENING"));
+        var issue = new PreciousBalance.Blocker(java.util.Set.of("三文鱼"), end, "单据 X 第2行关联不明");
+        var rows = PreciousBalance.calculate(data, end, List.of(issue));
+        assertNull(rows.stream().filter(r -> r.itemName().equals("三文鱼")).findFirst().orElseThrow().remaining());
+        assertEquals(new BigDecimal("10"), rows.stream().filter(r -> r.itemName().equals("鲍鱼")).findFirst().orElseThrow().remaining());
+        var oldIssue = new PreciousBalance.Blocker(java.util.Set.of(), end.minusDays(2), "旧单据问题");
+        assertTrue(PreciousBalance.calculate(data, end, List.of(oldIssue)).stream().allMatch(r -> r.remaining() != null));
+        assertTrue(rows.get(0).note().contains("单据 X") || rows.get(1).note().contains("单据 X"));
+    }
+
 }

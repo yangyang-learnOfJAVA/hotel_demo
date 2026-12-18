@@ -35,6 +35,9 @@ public class PreciousTraceService {
         boolean admin = roles.contains("ADMIN");
         Set<String> precious = new HashSet<>(jdbc.query(
                 "SELECT item_name FROM pur_precious_name", (rs, row) -> rs.getString(1)));
+        Set<String> knownNames = new HashSet<>(jdbc.query(
+                "SELECT item_name FROM pur_catalog_item", (rs, row) -> rs.getString(1)));
+        knownNames.addAll(precious);
         var source = deliverySource.read(date);
         List<PreciousTraceBoard.ReceiptEvent> receipts = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
@@ -43,7 +46,7 @@ public class PreciousTraceService {
             if (!seen.add(receipt.lineId())) continue;
             var event = mapReceipt(receipt, precious);
             if (event != null) receipts.add(event);
-            else if (receipt.matchedNames().isEmpty() || receipt.matchedNames().stream().anyMatch(java.util.Objects::isNull)) unclassified++;
+            else if (unclassified(receipt, knownNames)) unclassified++;
         }
         // Preserve the existing rule: buyers do not receive employees' loss details.
         var losses = admin ? registrations(date, "LOSS") : List.<PreciousTraceBoard.LossEvent>of();
@@ -68,13 +71,13 @@ public class PreciousTraceService {
         missing.add("总量与消耗按最近全店期初累计至所选日期；剩余为已登记流水的账面推算，需核实期间流水完整。");
         if (source.draftCount() > 0) missing.add("当日有 " + source.draftCount() + " 张送货草稿，未确认实收，不计入到货流水。");
         if (unclassified > 0) missing.add("当日有 " + unclassified + " 条已确认送货明细未确定标准品名，尚不能判断是否属于贵重食材，请在送货单核对。");
-        var balances = admin ? balances(date, precious) : List.<PreciousBalance.Row>of();
+        var balances = admin ? balances(date, precious, knownNames) : List.<PreciousBalance.Row>of();
         return new PreciousTraceBoard(date.toString(), LocalDateTime.now(ZoneId.of("Asia/Shanghai")).toString(),
                 "CONNECTED", "MANUAL_IMPORT", balances.stream().anyMatch(row -> row.remaining() != null), admin, source.draftCount(), seen.size(),
                 unclassified, receipts, losses, missing, manual, openings == null ? 0 : openings, usage, balances);
     }
 
-    private List<PreciousBalance.Row> balances(LocalDate date, Set<String> precious) {
+    private List<PreciousBalance.Row> balances(LocalDate date, Set<String> precious, Set<String> knownNames) {
         List<PreciousBalance.Movement> movements = new ArrayList<>(jdbc.query("""
                 SELECT e.*
                 FROM pur_trace_manual_event e JOIN pur_trace_import_batch b ON b.id=e.batch_id AND b.status='ACTIVE'
@@ -97,7 +100,7 @@ public class PreciousTraceService {
                 null, null, null, null, rs.getString("person_name"), rs.getString("reason"), "员工登记", null)),
                 start.atStartOfDay(), date.plusDays(1).atStartOfDay()));
         var snapshot = deliverySource.read(start, date);
-        boolean unresolved = false;
+        List<PreciousBalance.Blocker> blockers = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         if (snapshot != null) for (var receipt : snapshot.receipts()) {
             if (!seen.add(receipt.lineId())) continue;
@@ -107,11 +110,26 @@ public class PreciousTraceService {
                         LocalDate.parse(event.date()), "RECEIPT", new PreciousBalance.Detail(event.eventId(), "RECEIPT",
                         event.date(), "全店", null, null, null, null, event.actor(), event.mappingNote(),
                         event.supplier() + " · " + event.deliveryNo() + " · 行 " + event.lineNo(), event.deliveryId())));
-            } else if (event != null || receipt.matchedNames().isEmpty() || receipt.matchedNames().stream().anyMatch(java.util.Objects::isNull)) {
-                unresolved = true;
+            } else if (event != null || unclassified(receipt, knownNames)) {
+                Set<String> affected = new HashSet<>();
+                if (event != null) {
+                    if (precious.contains(receipt.originalName())) affected.add(receipt.originalName());
+                    receipt.matchedNames().stream().filter(precious::contains).forEach(affected::add);
+                }
+                String reason = "送货单 " + (receipt.deliveryNo() == null ? receipt.deliveryId() : receipt.deliveryNo())
+                        + " 第" + receipt.lineNo() + "行（" + receipt.originalName() + "）："
+                        + (event == null ? "标准品名未确定" : event.mappingNote());
+                blockers.add(new PreciousBalance.Blocker(affected, LocalDate.parse(receipt.date()), reason));
             }
         }
-        return PreciousBalance.calculate(movements, date, unresolved);
+        return PreciousBalance.calculate(movements, date, blockers);
+    }
+
+    static boolean unclassified(DeliveryTraceSource.Receipt receipt, Set<String> knownNames) {
+        // Exact catalog matches are classified even for extra arrivals without requisition matches.
+        // Broken requisition references still require review; do not silently ignore them.
+        return receipt.matchedNames().stream().anyMatch(java.util.Objects::isNull)
+                || (receipt.matchedNames().isEmpty() && !knownNames.contains(receipt.originalName()));
     }
 
     private List<PreciousTraceBoard.LossEvent> registrations(LocalDate date, String type) {
