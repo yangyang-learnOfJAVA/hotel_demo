@@ -23,6 +23,11 @@ class PreciousBalanceTest {
         assertEquals(0, new BigDecimal("15").compareTo(row.total()));
         assertEquals(0, new BigDecimal("8").compareTo(row.usage()));
         assertEquals(0, new BigDecimal("6").compareTo(row.remaining()));
+        assertEquals(5, row.details().size());
+        assertEquals(0, row.details().stream().filter(d -> d.type().equals("USAGE"))
+                .map(PreciousBalance.Detail::quantity).reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(row.usage()));
+        assertEquals(0, row.details().stream().filter(d -> d.type().equals("RECEIPT"))
+                .map(PreciousBalance.Detail::quantity).reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(row.receipts()));
     }
     @Test void missingOpeningDoesNotInventZeroOrMixUnits() {
         var rows = PreciousBalance.calculate(List.of(m("公斤", "5", 16, "OPENING"),

@@ -99,6 +99,10 @@ class TraceImportDatabaseTest {
             assertEquals(0, new java.math.BigDecimal("2.75").compareTo(balance.usage()));
             assertEquals(0, new java.math.BigDecimal("1.75").compareTo(balance.remaining()));
             assertEquals("2026-01-01", balance.startDate());
+            assertEquals(4, balance.details().size());
+            assertTrue(balance.details().stream().anyMatch(d -> d.source().equals("员工登记") && d.person().equals("员工")));
+            assertEquals(0, balance.details().stream().filter(d -> d.type().equals("USAGE"))
+                    .map(PreciousBalance.Detail::quantity).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add).compareTo(balance.usage()));
             var json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(cumulative);
             assertTrue(json.contains("\"remaining\":1.75"));
             TraceImportServiceTest.login("BUYER");

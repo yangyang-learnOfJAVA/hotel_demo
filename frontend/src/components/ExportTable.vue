@@ -46,6 +46,8 @@ async function download() {
       for (const tr of sheet.value!.querySelectorAll<HTMLTableRowElement>('.el-table__body-wrapper tbody > tr.el-table__row')) {
         output.push(cols.map(col => {
           const cell = tr.cells[col.index]
+          const explicit = cell?.querySelector('[data-export-value]')
+          if (explicit) return explicit.getAttribute('data-export-value') || ''
           const toggle = cell?.querySelector('[role="switch"]')
           if (toggle) return toggle.getAttribute('aria-checked') === 'true' ? '启用' : '停用'
           const copy = cell?.cloneNode(true) as HTMLElement | undefined

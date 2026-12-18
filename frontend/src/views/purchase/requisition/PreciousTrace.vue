@@ -12,7 +12,7 @@
         <el-button :loading="loading" @click="refresh">刷新流水</el-button>
       </div>
     </div>
-    <el-alert v-if="failed" title="本次读取失败，请重试；下方若有记录，为上次读取结果" type="error" :closable="false" show-icon />
+    <el-alert v-if="failed" :title="failureMessage" type="error" :closable="false" show-icon />
     <template v-if="board">
       <p class="updated">流水读取于 {{ formatTime(board.fetchedAt) }}（北京时间）· 自动每分钟刷新</p>
       <div class="source-cards">
@@ -42,14 +42,20 @@
         </div>
         <p class="muted">截至 {{ date }} · 重量统一为公斤，其他单位分别统计；缺少全店期初时显示所选日流水，剩余留空。</p>
         <ExportTable :data="board.balances ?? []" stripe :export-name="`贵重食材总量与消耗-${date}`" empty-text="暂无贵重食材流水；请登记使用、确认到货或导入全店期初">
+          <el-table-column type="expand"><template #default="{ row }">
+            <div class="balance-detail">
+              <b>{{ row.itemName }} · {{ row.startDate }} 至 {{ date }} · 同期计入汇总的明细</b>
+              <PreciousBalanceDetails :rows="row.details" :export-name="`${row.itemName}-同期明细-${date}`" />
+            </div>
+          </template></el-table-column>
           <el-table-column prop="itemName" label="食材" min-width="120" />
           <el-table-column prop="unit" label="单位" width="75" />
           <el-table-column prop="startDate" label="统计起点" width="115" />
-          <el-table-column label="期初数量" min-width="100"><template #default="{ row }">{{ row.opening ?? '—' }}</template></el-table-column>
-          <el-table-column prop="receipts" label="累计到货" min-width="100" />
+          <el-table-column label="期初数量" min-width="100"><template #default="{ row }"><el-button v-if="row.opening != null" link type="primary" @click="openBalanceDetails(row, 'OPENING')" :data-export-value="row.opening">{{ row.opening }}</el-button><span v-else>—</span></template></el-table-column>
+          <el-table-column label="累计到货" min-width="100"><template #default="{ row }"><el-button link type="primary" @click="openBalanceDetails(row, 'RECEIPT')" :data-export-value="row.receipts">{{ row.receipts }}</el-button></template></el-table-column>
           <el-table-column label="可用总量" min-width="100"><template #default="{ row }">{{ row.total ?? '—' }}</template></el-table-column>
-          <el-table-column prop="usage" label="正常使用" min-width="100" />
-          <el-table-column prop="losses" label="报损" min-width="90" />
+          <el-table-column label="正常使用" min-width="100"><template #default="{ row }"><el-button link type="primary" @click="openBalanceDetails(row, 'USAGE')" :data-export-value="row.usage">{{ row.usage }}</el-button></template></el-table-column>
+          <el-table-column label="报损" min-width="100"><template #default="{ row }"><el-button link type="primary" @click="openBalanceDetails(row, 'LOSS')" :data-export-value="row.losses">{{ row.losses }}</el-button></template></el-table-column>
           <el-table-column label="账面剩余" min-width="110"><template #default="{ row }"><strong :class="{ warning: row.remaining != null && row.remaining < 0 }">{{ row.remaining ?? '—' }}</strong></template></el-table-column>
           <el-table-column prop="note" label="数据说明" min-width="200" show-overflow-tooltip />
         </ExportTable>
@@ -58,6 +64,7 @@
         <summary>数据完整性提示</summary>
         <p v-for="reason in board.missingReasons" :key="reason">{{ reason }}</p>
       </details>
+      <template v-if="!board.lossDetailsVisible">
       <section class="records">
         <h2>已确认的贵重食材到货</h2>
         <p class="muted">同一送货行匹配多个岗位申报，也只展示一次；不重复累加申报表的实收回填值。</p>
@@ -159,18 +166,36 @@
           <el-table-column prop="remark" label="备注" min-width="100" />
         </ExportTable>
       </section>
+      </template>
+      <el-dialog v-model="detailOpen" :title="detailTitle" width="90%" destroy-on-close>
+        <p class="muted">{{ detailPeriod }} · 本明细与汇总使用相同统计期间、原始记录和单位换算，演示登记不计入。</p>
+        <PreciousBalanceDetails :rows="detailRows" :export-name="`${detailTitle}-${date}`" />
+      </el-dialog>
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
 import ExportTable from '@/components/ExportTable.vue'
+import PreciousBalanceDetails from './PreciousBalanceDetails.vue'
 import DataSourceHint from '@/components/DataSourceHint.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { fetchPreciousTrace, type PreciousRegistrationEvent, type PreciousTraceBoard } from '@/api/purchase'
+import { fetchPreciousTrace, type PreciousRegistrationEvent, type PreciousTraceBoard, type PreciousBalanceRow, type PreciousBalanceDetail } from '@/api/purchase'
 import { formatTime } from '@/utils/format'
 import TraceImportPanel from './TraceImportPanel.vue'
 
+const detailOpen = ref(false)
+const detailTitle = ref('')
+const detailPeriod = ref('')
+const detailRows = ref<PreciousBalanceDetail[]>([])
+const typeLabels = { OPENING: '期初', RECEIPT: '到货', USAGE: '正常使用', LOSS: '报损' }
+function openBalanceDetails(row: PreciousBalanceRow, type: PreciousBalanceDetail['type']) {
+  detailTitle.value = `${row.itemName} · ${typeLabels[type]}`
+  detailPeriod.value = `${row.startDate} 至 ${props.date}`
+  detailRows.value = row.details.filter(item => item.type === type)
+  detailOpen.value = true
+}
+const failureMessage = ref('本次读取失败，请重试；下方若有记录，为上次读取结果')
 const lossSearch = ref('')
 const usageSearch = ref('')
 const lossDepartment = ref('')
@@ -242,15 +267,23 @@ async function refresh() {
   try {
     const next = await fetchPreciousTrace(props.date)
     if (disposed || ticket !== sequence) return
+    if (next.lossDetailsVisible && (!Array.isArray(next.balances) || next.balances.some(row => !Array.isArray(row.details)))) {
+      failureMessage.value = '当前后端尚未提供完整的汇总及明细，请更新并重启后端；不能将接口缺失当作没有流水。'
+      failed.value = true
+      return
+    }
     board.value = { ...next, usageRecords: next.usageRecords ?? [], manualEvents: next.manualEvents ?? [], openingCount: next.openingCount ?? 0 }
     failed.value = false
   } catch {
-    if (!disposed && ticket === sequence) failed.value = true
+    if (!disposed && ticket === sequence) {
+      failureMessage.value = '本次读取失败，请重试；下方若有记录，为上次读取结果'
+      failed.value = true
+    }
   } finally {
     if (!disposed && ticket === sequence) loading.value = false
   }
 }
-watch(() => props.date, () => { board.value = null; void refresh() })
+watch(() => props.date, () => { detailOpen.value = false; board.value = null; void refresh() })
 watch(() => props.revision, () => { void refresh() })
 onMounted(() => {
   void refresh()
@@ -275,6 +308,7 @@ p { line-height: 1.65; }
 .source-cards article, .records { padding: 20px; background: white; border: 1px solid #dce4ec; border-radius: 12px; min-width: 0; overflow-wrap: anywhere; }
 .source-cards small { line-height: 1.6; }
 .records { margin-top: 18px; }
+.balance-detail { padding: 12px 20px; background: #f7f9fc; }
 .missing { padding: 16px; margin-top: 18px; background: #fcf7eb; border: 1px solid #eedfb7; border-radius: 12px; color: #806632; }
 .missing p { margin: 8px 0 0; }
 .event { padding: 18px 0; border-top: 1px solid #e4eaf0; overflow-wrap: anywhere; }

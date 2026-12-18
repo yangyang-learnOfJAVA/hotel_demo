@@ -1,0 +1,27 @@
+<!doctype html><html lang="zh"><meta charset="UTF-8"><title>导出回归验证</title><div id="app"></div><pre id="result">等待导出</pre><script type="module">
+import { createApp, h, ref } from 'vue'
+import ElementPlus, { ElTableColumn } from 'element-plus'
+import 'element-plus/dist/index.css'
+import ExportTable from '../src/components/ExportTable.vue'
+import { bindExportPages } from '../src/utils/listExport.ts'
+const actualCreate = URL.createObjectURL.bind(URL)
+let csv = '', filename = ''
+function report() { document.querySelector('#result').textContent = JSON.stringify({ filename, csv, pages: window.exportPagesRead || [] }) }
+URL.createObjectURL = blob => { blob.text().then(text => { csv = text; report() }); return actualCreate(blob) }
+document.addEventListener('click', e => { if (e.target instanceof HTMLAnchorElement && e.target.download) { filename=e.target.download; report() } }, true)
+const data = [
+{item:'三文鱼',unit:'公斤',opening:5,receipts:10,total:15,usage:8,loss:1,left:6,note:'已核对'},
+{item:'鲍鱼',unit:'个',opening:null,receipts:0,total:null,usage:2,loss:0,left:null,note:'缺期初'},
+{item:'鱼子酱',unit:'公斤',opening:1,receipts:0,total:1,usage:2,loss:0,left:-1,note:'=公式文本,含"引号"'}
+]
+createApp({setup(){const rows=ref(data);return()=>h('div',[
+h('button',{onClick:()=>rows.value=[data[0]]},'筛选三文鱼'),
+h('button',{onClick:()=>rows.value=[]},'清空数据'),
+h('button',{onClick:()=>{window.exportPagesRead=[];const first=[data[0]];bindExportPages(first,async n=>{window.exportPagesRead.push(n);return {rows:n===1?[data[0],data[1]]:[data[2]],total:3}});rows.value=first}},'分页数据'),
+h(ExportTable,{data:rows.value,exportName:'汇总下载回归'}, {default:()=>[
+h(ElTableColumn,{type:'expand'},{default:()=>h('div','下钻内容不应导出')}),
+h(ElTableColumn,{prop:'item',label:'食材'}),h(ElTableColumn,{prop:'unit',label:'单位'}),
+...['opening','receipts','total','usage','loss','left'].map((key,i)=>h(ElTableColumn,{label:['期初','到货','总量','使用','报损','剩余'][i]},{default:({row})=> row[key] == null ? '—' : h('button',{'data-export-value':row[key]},String(row[key]))})),
+h(ElTableColumn,{prop:'note',label:'说明'}),h(ElTableColumn,{label:'操作'},{default:()=>h('button','查看')})]})
+])}}).use(ElementPlus).mount('#app')
+</script></html>

@@ -39,8 +39,15 @@ export function saveCsv(name: string, rows: string[][]) {
   const link = document.createElement('a')
   link.href = url
   link.download = name + '.csv'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  // Attach the download link for browsers that ignore clicks on detached anchors.
+  link.style.display = 'none'
+  document.body.appendChild(link)
+  try {
+    link.click()
+  } finally {
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
 }
 
 /** CSV 单元格：防止文本被 Excel 当作公式执行，同时保留负数等正常数字。 */

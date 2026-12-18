@@ -6,10 +6,17 @@ import java.util.*;
 
 /** Read-only ledger calculation; the result is not a physical stock count. */
 public final class PreciousBalance {
-    record Movement(String item, String unit, BigDecimal quantity, LocalDate date, String type) { }
+    record Movement(String item, String unit, BigDecimal quantity, LocalDate date, String type, Detail detail) {
+        Movement(String item, String unit, BigDecimal quantity, LocalDate date, String type) {
+            this(item, unit, quantity, date, type, null);
+        }
+    }
+    public record Detail(String eventId, String type, String occurredAt, String department,
+                         BigDecimal originalQuantity, String originalUnit, BigDecimal quantity,
+                         String unit, String person, String reason, String source, Long deliveryId) { }
     public record Row(String itemName, String unit, String startDate, BigDecimal opening,
                BigDecimal receipts, BigDecimal total, BigDecimal usage, BigDecimal losses,
-               BigDecimal remaining, String note) { }
+               BigDecimal remaining, String note, List<Detail> details) { }
 
     static String unit(String value) {
         return switch (value == null ? "" : value.trim().toLowerCase(Locale.ROOT)) {
@@ -38,8 +45,15 @@ public final class PreciousBalance {
             var latest = openings.stream().filter(m -> m.date().equals(start)).toList();
             BigDecimal opening = latest.size() == 1 ? quantity(latest.get(0)) : null;
             BigDecimal receipt = BigDecimal.ZERO, usage = BigDecimal.ZERO, loss = BigDecimal.ZERO;
+            List<Detail> details = new ArrayList<>();
             for (var m : group) {
                 if (m.date().isBefore(start)) continue;
+                if ("OPENING".equals(m.type()) && !m.date().equals(start)) continue;
+                Detail d = m.detail();
+                details.add(new Detail(d == null ? "" : d.eventId(), m.type(),
+                        d == null ? m.date().toString() : d.occurredAt(), d == null ? "" : d.department(),
+                        m.quantity(), m.unit(), quantity(m), unit(m.unit()), d == null ? "" : d.person(),
+                        d == null ? "" : d.reason(), d == null ? "" : d.source(), d == null ? null : d.deliveryId()));
                 switch (m.type()) {
                     case "RECEIPT" -> receipt = receipt.add(quantity(m));
                     case "USAGE" -> usage = usage.add(quantity(m));
@@ -52,7 +66,7 @@ public final class PreciousBalance {
             String note = opening == null ? "请导入该食材及单位的全店期初；当前消耗展示所选日" : unresolved
                     ? "期间有未分类、关联歧义或计量不完整的到货，请核对后计算剩余" : remaining.signum() < 0
                     ? "账面剩余为负，请核查期初及到货、使用、报损是否漏记或重复" : "按已登记流水推算，非实盘；请确认期间流水完整";
-            rows.add(new Row(first.item(), unit(first.unit()), start.toString(), opening, receipt, total, usage, loss, remaining, note));
+            rows.add(new Row(first.item(), unit(first.unit()), start.toString(), opening, receipt, total, usage, loss, remaining, note, details.stream().sorted(Comparator.comparing(Detail::occurredAt).reversed()).toList()));
         }
         return rows;
     }

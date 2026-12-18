@@ -76,20 +76,26 @@ public class PreciousTraceService {
 
     private List<PreciousBalance.Row> balances(LocalDate date, Set<String> precious) {
         List<PreciousBalance.Movement> movements = new ArrayList<>(jdbc.query("""
-                SELECT e.item_name,e.unit,e.quantity,e.occurred_at,e.event_type
+                SELECT e.*
                 FROM pur_trace_manual_event e JOIN pur_trace_import_batch b ON b.id=e.batch_id AND b.status='ACTIVE'
                 WHERE e.occurred_at < ? AND (e.event_type='USAGE' OR e.department='全店')
                 """, (rs, n) -> new PreciousBalance.Movement(rs.getString("item_name"), rs.getString("unit"),
                 rs.getBigDecimal("quantity"), rs.getObject("occurred_at", LocalDateTime.class).toLocalDate(),
-                rs.getString("event_type")), date.plusDays(1).atStartOfDay()));
+                rs.getString("event_type"), new PreciousBalance.Detail("manual:" + rs.getString("id"),
+                rs.getString("event_type"), rs.getString("occurred_at"), rs.getString("department"),
+                null, null, null, null, rs.getString("actor"), rs.getString("remark"),
+                "手工导入 · " + rs.getString("source_no") + " · 行 " + rs.getString("source_line"), null)), date.plusDays(1).atStartOfDay()));
         LocalDate start = movements.stream().filter(m -> "OPENING".equals(m.type()))
                 .map(PreciousBalance.Movement::date).min(LocalDate::compareTo).orElse(date);
         movements.addAll(jdbc.query("""
-                SELECT item_name,unit,quantity,created_at,record_type FROM pur_food_loss
+                SELECT * FROM pur_food_loss
                 WHERE demo=0 AND created_at >= ? AND created_at < ?
                 """, (rs, n) -> new PreciousBalance.Movement(rs.getString("item_name"), rs.getString("unit"),
                 rs.getBigDecimal("quantity"), rs.getObject("created_at", LocalDateTime.class).toLocalDate(),
-                rs.getString("record_type")), start.atStartOfDay(), date.plusDays(1).atStartOfDay()));
+                rs.getString("record_type"), new PreciousBalance.Detail("registration:" + rs.getString("id"),
+                rs.getString("record_type"), rs.getString("created_at"), rs.getString("station_name"),
+                null, null, null, null, rs.getString("person_name"), rs.getString("reason"), "员工登记", null)),
+                start.atStartOfDay(), date.plusDays(1).atStartOfDay()));
         var snapshot = deliverySource.read(start, date);
         boolean unresolved = false;
         Set<Long> seen = new HashSet<>();
@@ -98,7 +104,9 @@ public class PreciousTraceService {
             var event = mapReceipt(receipt, precious);
             if (event != null && !event.mappingRequired()) {
                 movements.add(new PreciousBalance.Movement(event.itemName(), event.unit(), event.quantity(),
-                        LocalDate.parse(event.date()), "RECEIPT"));
+                        LocalDate.parse(event.date()), "RECEIPT", new PreciousBalance.Detail(event.eventId(), "RECEIPT",
+                        event.date(), "全店", null, null, null, null, event.actor(), event.mappingNote(),
+                        event.supplier() + " · " + event.deliveryNo() + " · 行 " + event.lineNo(), event.deliveryId())));
             } else if (event != null || receipt.matchedNames().isEmpty() || receipt.matchedNames().stream().anyMatch(java.util.Objects::isNull)) {
                 unresolved = true;
             }

@@ -21,7 +21,23 @@ export interface PreciousReceipt {
   recognitionNote: string | null
 }
 
+export interface PreciousBalanceDetail {
+  eventId: string
+  type: 'OPENING' | 'RECEIPT' | 'USAGE' | 'LOSS'
+  occurredAt: string
+  department: string
+  originalQuantity: number
+  originalUnit: string
+  quantity: number
+  unit: string
+  person: string
+  reason: string
+  source: string
+  deliveryId: number | null
+}
+
 export interface PreciousBalanceRow {
+  details: PreciousBalanceDetail[]
   itemName: string
   unit: string
   startDate: string
