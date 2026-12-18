@@ -88,8 +88,23 @@ class TraceImportDatabaseTest {
             assertEquals(2, board.manualEvents().size()); assertEquals(1, board.openingCount());
             assertFalse(board.balanceAvailable());
             assertEquals(0, new PreciousTraceService(deliveries, jdbc).board("2025-12-31").manualEvents().size());
+            // Full-store opening and cross-day registered consumption; demo rows are excluded.
+            jdbc.update("UPDATE pur_trace_manual_event SET department='全店',quantity=10 WHERE event_type='OPENING'");
+            jdbc.update("INSERT INTO pur_food_loss VALUES ('u','三文鱼','热厨','员工',2,'斤','使用','2026-01-02 10:00:00','USAGE',0),('l','三文鱼','热厨','员工',1,'斤','损耗','2026-01-02 11:00:00','LOSS',0),('d','三文鱼','热厨','员工',99,'斤','演示','2026-01-02 12:00:00','USAGE',1)");
+            when(deliveries.read(any(), any())).thenReturn(new DeliveryTraceSource.Snapshot(List.of(), 0));
+            var cumulative = new PreciousTraceService(deliveries, jdbc).board("2026-01-02");
+            assertTrue(cumulative.balanceAvailable());
+            var balance = cumulative.balances().get(0);
+            assertEquals(0, new java.math.BigDecimal("5").compareTo(balance.total()));
+            assertEquals(0, new java.math.BigDecimal("2.75").compareTo(balance.usage()));
+            assertEquals(0, new java.math.BigDecimal("1.75").compareTo(balance.remaining()));
+            assertEquals("2026-01-01", balance.startDate());
+            var json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(cumulative);
+            assertTrue(json.contains("\"remaining\":1.75"));
             TraceImportServiceTest.login("BUYER");
-            assertEquals(2, new PreciousTraceService(deliveries, jdbc).board("2026-01-01").manualEvents().size());
+            var buyerBoard = new PreciousTraceService(deliveries, jdbc).board("2026-01-01");
+            assertEquals(2, buyerBoard.manualEvents().size());
+            assertTrue(buyerBoard.balances().isEmpty());
             assertThrows(BizException.class, service::batches);
             TraceImportServiceTest.login("ADMIN");
             var duplicateInFile = file(List.of(TraceImportServiceTest.row("使用", "1"), TraceImportServiceTest.row("使用", "2")));

@@ -21,11 +21,25 @@ export interface PreciousReceipt {
   recognitionNote: string | null
 }
 
+export interface PreciousBalanceRow {
+  itemName: string
+  unit: string
+  startDate: string
+  opening: number | null
+  receipts: number
+  total: number | null
+  usage: number
+  losses: number
+  remaining: number | null
+  note: string
+}
+
 export interface PreciousTraceBoard {
   date: string
   fetchedAt: string
   receiptStatus: string
   usageStatus: string
+  balances: PreciousBalanceRow[]
   balanceAvailable: boolean
   lossDetailsVisible: boolean
   draftCount: number

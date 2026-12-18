@@ -35,11 +35,29 @@
           <small>报损按登记时间筛选，独立于申报单业务日期</small>
         </article>
       </div>
-      <div v-if="board.missingReasons.length || board.draftCount" class="missing">
-        <b>余额计算条件</b>
+      <section v-if="board.lossDetailsVisible" class="records">
+        <div class="event-heading">
+          <h2>贵重食材总量与消耗（全店）</h2>
+          <DataSourceHint label="计算说明" title="总量与剩余如何计算" :items="balanceFormula" note="按最近一次全店期初累计至所选日期；未登记的使用和报损无法自动计入。账面剩余不是实盘库存。" />
+        </div>
+        <p class="muted">截至 {{ date }} · 重量统一为公斤，其他单位分别统计；缺少全店期初时显示所选日流水，剩余留空。</p>
+        <ExportTable :data="board.balances ?? []" stripe :export-name="`贵重食材总量与消耗-${date}`" empty-text="暂无贵重食材流水；请登记使用、确认到货或导入全店期初">
+          <el-table-column prop="itemName" label="食材" min-width="120" />
+          <el-table-column prop="unit" label="单位" width="75" />
+          <el-table-column prop="startDate" label="统计起点" width="115" />
+          <el-table-column label="期初数量" min-width="100"><template #default="{ row }">{{ row.opening ?? '—' }}</template></el-table-column>
+          <el-table-column prop="receipts" label="累计到货" min-width="100" />
+          <el-table-column label="可用总量" min-width="100"><template #default="{ row }">{{ row.total ?? '—' }}</template></el-table-column>
+          <el-table-column prop="usage" label="正常使用" min-width="100" />
+          <el-table-column prop="losses" label="报损" min-width="90" />
+          <el-table-column label="账面剩余" min-width="110"><template #default="{ row }"><strong :class="{ warning: row.remaining != null && row.remaining < 0 }">{{ row.remaining ?? '—' }}</strong></template></el-table-column>
+          <el-table-column prop="note" label="数据说明" min-width="200" show-overflow-tooltip />
+        </ExportTable>
+      </section>
+      <details v-if="board.missingReasons.length || board.draftCount" class="missing">
+        <summary>数据完整性提示</summary>
         <p v-for="reason in board.missingReasons" :key="reason">{{ reason }}</p>
-        <p v-if="board.draftCount">当前有 {{ board.draftCount }} 张未确认送货单，不计入已确认到货。</p>
-      </div>
+      </details>
       <section class="records">
         <h2>已确认的贵重食材到货</h2>
         <p class="muted">同一送货行匹配多个岗位申报，也只展示一次；不重复累加申报表的实收回填值。</p>
@@ -161,6 +179,12 @@ const lossSource = ref('')
 const usageSource = ref('')
 const manualSearch = ref('')
 const manualType = ref('')
+const balanceFormula = [
+  { label: '可用总量', text: '最近全店期初数量 ＋ 从期初当天到所选日期（含）的已确认到货数量。' },
+  { label: '账面剩余', text: '可用总量 − 同期正常使用 − 同期报损。正常使用合并员工登记与有效手工导入，演示登记不计入；同一笔使用不能重复登记或导入。' },
+  { label: '单位换算', text: '1 公斤 = 2 斤 = 1000 克，kg/千克视为公斤；个、只、包等分别统计，不跨单位相减。' },
+  { label: '缺口处理', text: '缺少对应食材及单位的全店期初时不推算总量或剩余；期间到货有未分类或关联、计量疑义时不推算剩余。负数保留并提示核查。草稿不计入。' },
+]
 const sourceItems = [
   { label: '采购到货', text: '「送货单」中已确认实收、且匹配到贵重食材的送货原行；草稿和未确认单据不计入。' },
   { label: '部门正常使用', text: '厨房员工在「贵重食材登记」提交的正常使用，以及管理员通过上方入口导入的实际使用；申购、分给厨房和用品申领不算实际使用。' },

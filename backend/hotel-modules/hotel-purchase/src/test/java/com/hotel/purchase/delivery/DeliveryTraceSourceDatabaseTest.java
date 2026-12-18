@@ -45,6 +45,9 @@ class DeliveryTraceSourceDatabaseTest {
             assertEquals("2026-12-17", row.date());
             assertEquals(snapshot, source.read(LocalDate.of(2026, 12, 17)), "Repeated reads must not create duplicate events");
             assertTrue(source.read(LocalDate.of(2026, 12, 19)).receipts().isEmpty());
+            var range = source.read(LocalDate.of(2026, 12, 16), LocalDate.of(2026, 12, 18));
+            assertEquals(2, range.receipts().size());
+            assertEquals(1, range.draftCount());
             // Missing referenced entries must remain visible as an unresolved mapping.
             jdbc.update("INSERT INTO pur_delivery_match VALUES (3,11,'missing')");
             assertTrue(source.read(LocalDate.of(2026, 12, 17)).receipts().get(0).matchedNames().contains(null));

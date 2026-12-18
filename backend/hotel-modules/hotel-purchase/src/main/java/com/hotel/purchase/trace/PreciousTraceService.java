@@ -65,12 +65,45 @@ public class PreciousTraceService {
                 WHERE e.event_type='OPENING' AND e.occurred_at < ?
                 """, Integer.class, date.plusDays(1).atStartOfDay());
         missing.add("实际使用来自员工登记和手工导入。同一笔使用只登记一次，使用数量不含另行登记的报损。");
-        missing.add("余额计算条件：请补齐连续期间的期初、历史到货、正常使用、报损，并统一计量单位；条件满足后显示推算余额。");
+        missing.add("总量与消耗按最近全店期初累计至所选日期；剩余为已登记流水的账面推算，需核实期间流水完整。");
         if (source.draftCount() > 0) missing.add("当日有 " + source.draftCount() + " 张送货草稿，未确认实收，不计入到货流水。");
         if (unclassified > 0) missing.add("当日有 " + unclassified + " 条已确认送货明细未确定标准品名，尚不能判断是否属于贵重食材，请在送货单核对。");
+        var balances = admin ? balances(date, precious) : List.<PreciousBalance.Row>of();
         return new PreciousTraceBoard(date.toString(), LocalDateTime.now(ZoneId.of("Asia/Shanghai")).toString(),
-                "CONNECTED", "MANUAL_IMPORT", false, admin, source.draftCount(), seen.size(),
-                unclassified, receipts, losses, missing, manual, openings == null ? 0 : openings, usage);
+                "CONNECTED", "MANUAL_IMPORT", balances.stream().anyMatch(row -> row.remaining() != null), admin, source.draftCount(), seen.size(),
+                unclassified, receipts, losses, missing, manual, openings == null ? 0 : openings, usage, balances);
+    }
+
+    private List<PreciousBalance.Row> balances(LocalDate date, Set<String> precious) {
+        List<PreciousBalance.Movement> movements = new ArrayList<>(jdbc.query("""
+                SELECT e.item_name,e.unit,e.quantity,e.occurred_at,e.event_type
+                FROM pur_trace_manual_event e JOIN pur_trace_import_batch b ON b.id=e.batch_id AND b.status='ACTIVE'
+                WHERE e.occurred_at < ? AND (e.event_type='USAGE' OR e.department='全店')
+                """, (rs, n) -> new PreciousBalance.Movement(rs.getString("item_name"), rs.getString("unit"),
+                rs.getBigDecimal("quantity"), rs.getObject("occurred_at", LocalDateTime.class).toLocalDate(),
+                rs.getString("event_type")), date.plusDays(1).atStartOfDay()));
+        LocalDate start = movements.stream().filter(m -> "OPENING".equals(m.type()))
+                .map(PreciousBalance.Movement::date).min(LocalDate::compareTo).orElse(date);
+        movements.addAll(jdbc.query("""
+                SELECT item_name,unit,quantity,created_at,record_type FROM pur_food_loss
+                WHERE demo=0 AND created_at >= ? AND created_at < ?
+                """, (rs, n) -> new PreciousBalance.Movement(rs.getString("item_name"), rs.getString("unit"),
+                rs.getBigDecimal("quantity"), rs.getObject("created_at", LocalDateTime.class).toLocalDate(),
+                rs.getString("record_type")), start.atStartOfDay(), date.plusDays(1).atStartOfDay()));
+        var snapshot = deliverySource.read(start, date);
+        boolean unresolved = false;
+        Set<Long> seen = new HashSet<>();
+        if (snapshot != null) for (var receipt : snapshot.receipts()) {
+            if (!seen.add(receipt.lineId())) continue;
+            var event = mapReceipt(receipt, precious);
+            if (event != null && !event.mappingRequired()) {
+                movements.add(new PreciousBalance.Movement(event.itemName(), event.unit(), event.quantity(),
+                        LocalDate.parse(event.date()), "RECEIPT"));
+            } else if (event != null || receipt.matchedNames().isEmpty() || receipt.matchedNames().stream().anyMatch(java.util.Objects::isNull)) {
+                unresolved = true;
+            }
+        }
+        return PreciousBalance.calculate(movements, date, unresolved);
     }
 
     private List<PreciousTraceBoard.LossEvent> registrations(LocalDate date, String type) {
