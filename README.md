@@ -62,6 +62,8 @@
 
 ## 快速启动
 
+仓库已包含[脱敏快照](sql/snapshots/hotel-20261217.sql.gz)和[恢复脚本](scripts/restore_snapshot.py)。以下步骤使用 Docker Compose 和 Python 3.9+ 恢复历史申报、库存月报和入库明细。Windows 本机 MySQL 的命令见[新部署恢复历史数据](docs/新部署恢复历史数据.md)。
+
 在项目根目录执行以下命令生成本地开发配置，已有 `.env` 时保留原配置，已有数据库需使用对应密码；部署时也可通过环境变量提供这三项配置。
 
 ```bash
@@ -73,13 +75,13 @@ if [ ! -f .env ]; then
 fi
 ```
 
-空库首次初始化时执行下方 SQL；已有业务库由后端按需增量补表并保留存量数据。
+**首次部署到空库**时，在后端启动前执行恢复命令，看到 `Verified` 后继续。**已有业务库跳过恢复**，后端按需增量补表。若希望从基础样例开始，可在空库单独使用[全量初始化脚本](sql/README.md)，该脚本会删表，切勿在恢复后执行。
 
 ```bash
 # MySQL（目录名含中文时请加 -p hotel）
-docker compose -p hotel up -d mysql
-# 初始化表结构与演示数据（宿主机映射端口 3307）
-docker exec -i hotel-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --default-character-set=utf8mb4'  < sql/hotel_mgmt.sql
+docker compose -p hotel up -d --wait mysql
+# 仅首次部署到空库时运行
+python3 scripts/restore_snapshot.py --container hotel-mysql --database hotel_mgmt
 
 # 后端
 cd backend

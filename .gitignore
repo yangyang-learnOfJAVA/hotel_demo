@@ -38,6 +38,9 @@ tmp/
 logs/
 
 .local-work/
+hotel-20261217.sql.gz
+!/sql/snapshots/hotel-20261217.sql.gz
+hotel-private-restore-20261217.zip
 
 # Local business workbooks, agreements and photographed forms
 scripts/source-materials/
