@@ -16,6 +16,7 @@ import com.hotel.purchase.requisition.KitchenEvents;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -364,8 +365,8 @@ public class DeliveryService {
     }
 
     @Transactional
-    public DeliveryBoard deleteDraft(Long id) {
-        requireDraft(id);
+    public void deleteDraft(Long id) {
+        lockDraft(id, true);
         Timestamp now = Timestamp.valueOf(LocalDateTime.now(ZONE));
         jdbc.update("""
                 DELETE m FROM pur_delivery_match m
@@ -379,7 +380,6 @@ public class DeliveryService {
                         WHERE id = ? AND status = 'DRAFT' AND deleted = 0
                         """,
                 actor().name(), now, id);
-        return board(null);
     }
 
     private DeliveryBoard board(Long selectedId) {
@@ -748,18 +748,32 @@ public class DeliveryService {
                 text(match.getReceivedUnit()), match.getAmount());
     }
 
-    private DeliveryView requireDraft(Long id) {
+    private void lockDraft(Long id, boolean failFast) {
         if (id == null) {
             throw bad("缺少送货单编号");
         }
-        List<String> statuses = jdbc.queryForList(
-                "SELECT status FROM pur_delivery WHERE id = ? AND deleted = 0 FOR UPDATE", String.class, id);
+        List<String> statuses;
+        try {
+            statuses = jdbc.queryForList(
+                    "SELECT status FROM pur_delivery WHERE id = ? AND deleted = 0 FOR UPDATE"
+                            + (failFast ? " NOWAIT" : ""), String.class, id);
+        } catch (DataAccessException ex) {
+            // MySQL ER_LOCK_NOWAIT
+            if (failFast && ex.getMostSpecificCause() instanceof SQLException sql && sql.getErrorCode() == 3572) {
+                throw bad("这张送货单正在处理中，请稍后刷新再试");
+            }
+            throw ex;
+        }
         if (statuses.isEmpty()) {
             throw bad("送货单不存在");
         }
         if (!"DRAFT".equals(statuses.get(0))) {
             throw bad("已实收的送货单不能修改或删除");
         }
+    }
+
+    private DeliveryView requireDraft(Long id) {
+        lockDraft(id, false);
         DeliveryView delivery = loadDeliveries(id).stream().findFirst().orElse(null);
         if (delivery == null) {
             throw bad("送货单不存在");

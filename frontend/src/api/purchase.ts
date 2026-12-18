@@ -567,7 +567,10 @@ export function confirmDelivery(id: number) {
 }
 
 export function deleteDeliveryDraft(id: number) {
-  return request.delete<ApiResult<DeliveryBoard>>(`/purchase/deliveries/${id}`).then(take)
+  return request.delete<ApiResult<number | DeliveryBoard>>(`/purchase/deliveries/${id}`, {
+    params: { compact: true },
+    timeout: 8000,
+  }).then(take)
 }
 
 export function fetchDeliveryCandidates(params: { keyword?: string; date?: string }) {

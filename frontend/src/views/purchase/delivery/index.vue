@@ -7,17 +7,17 @@
         <p>上传送货单照片，识别后逐行校对并匹配已通过申报。确认实收后才回填申报明细；不会自动增加用品库存。</p>
       </div>
       <div class="heading-actions">
-        <el-button @click="refresh()">刷新</el-button>
+        <el-button :disabled="busy" @click="refresh()">刷新</el-button>
       </div>
     </div>
 
     <div class="upload-row">
       <input ref="fileInput" class="file-input" type="file"
         accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" @change="onFileSelected" />
-      <el-button type="primary" :loading="uploading" :disabled="uploading" @click="chooseFile">
+      <el-button type="primary" :loading="uploading" :disabled="busy" @click="chooseFile">
         上传送货单并识别
       </el-button>
-      <el-button :loading="creatingBlank" :disabled="uploading || creatingBlank" @click="createBlank">
+      <el-button :loading="creatingBlank" :disabled="busy" @click="createBlank">
         手工新建空白单
       </el-button>
       <span class="muted">支持 JPG / PNG / WebP，单张 ≤ 20MB；识别结果是草稿，必须人工校对并确认。</span>
@@ -88,7 +88,7 @@
       <el-empty v-else description="还没有送货单，点击上方上传图片或手工新建" />
     </section>
 
-    <section v-if="selected" class="panel detail-panel">
+    <section v-if="selected" class="panel detail-panel" :inert="!!action">
       <div class="detail-head">
         <div>
           <div class="detail-title">
@@ -223,9 +223,9 @@
           <small v-if="liveTotal === null && selected.lines.length">（部分行缺少金额）</small>
         </div>
         <div class="detail-buttons">
-          <el-button v-if="!locked" type="danger" plain :loading="busy" @click="deleteCurrent">删除草稿</el-button>
-          <el-button v-if="!locked" :loading="busy" @click="saveDraft">保存草稿</el-button>
-          <el-button v-if="!locked" type="primary" :loading="busy" @click="confirmCurrent">确认实收</el-button>
+          <el-button v-if="!locked" type="danger" plain :loading="action === 'delete'" :disabled="busy" @click="deleteCurrent">删除草稿</el-button>
+          <el-button v-if="!locked" :loading="action === 'save'" :disabled="busy" @click="saveDraft">保存草稿</el-button>
+          <el-button v-if="!locked" type="primary" :loading="action === 'confirm'" :disabled="busy" @click="confirmCurrent">确认实收</el-button>
         </div>
       </div>
     </section>
@@ -317,7 +317,8 @@ const board = ref<DeliveryBoard | null>(null)
 const loading = ref(false)
 const uploading = ref(false)
 const creatingBlank = ref(false)
-const busy = ref(false)
+const action = ref<'save' | 'confirm' | 'delete' | null>(null)
+const busy = computed(() => !!action.value || loading.value || uploading.value || creatingBlank.value)
 const selectedId = ref<number | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const matchOpen = ref(false)
@@ -363,7 +364,7 @@ function applyBoard(next: DeliveryBoard) {
 }
 
 function selectDelivery(row: DeliveryView) {
-  if (busy.value || uploading.value) return
+  if (busy.value) return
   selectedId.value = row.id
 }
 
@@ -372,7 +373,7 @@ function deliveryRowClass({ row }: { row: DeliveryView }) {
 }
 
 async function refresh() {
-  if (loading.value) return
+  if (busy.value) return
   loading.value = true
   try {
     applyBoard(await fetchDeliveryBoard())
@@ -384,7 +385,7 @@ async function refresh() {
 }
 
 function chooseFile() {
-  if (uploading.value || busy.value) return
+  if (busy.value) return
   fileInput.value?.click()
 }
 
@@ -453,14 +454,14 @@ async function saveCurrent(): Promise<DeliveryBoard | null> {
 }
 
 async function saveDraft() {
-  busy.value = true
+  action.value = 'save'
   try {
     await saveCurrent()
     ElMessage.success('草稿已保存')
   } catch {
     /* 拦截器已提示 */
   } finally {
-    busy.value = false
+    action.value = null
   }
 }
 
@@ -480,7 +481,7 @@ async function confirmCurrent() {
   } catch {
     return
   }
-  busy.value = true
+  action.value = 'confirm'
   try {
     await saveCurrent()
     const next = await confirmDelivery(delivery.id)
@@ -489,7 +490,7 @@ async function confirmCurrent() {
   } catch {
     /* 拦截器已提示 */
   } finally {
-    busy.value = false
+    action.value = null
   }
 }
 
@@ -503,14 +504,21 @@ async function deleteCurrent() {
   } catch {
     return
   }
-  busy.value = true
+  if (busy.value || selected.value !== delivery || locked.value) return
+  action.value = 'delete'
   try {
-    applyBoard(await deleteDeliveryDraft(delivery.id))
+    await deleteDeliveryDraft(delivery.id)
+    const current = board.value
+    if (current) {
+      current.deliveries = current.deliveries.filter(item => item.id !== delivery.id)
+      current.selectedId = null
+      if (selectedId.value === delivery.id) selectedId.value = current.deliveries[0]?.id ?? null
+    }
     ElMessage.success('草稿已删除')
   } catch {
     /* 拦截器已提示 */
   } finally {
-    busy.value = false
+    action.value = null
   }
 }
 

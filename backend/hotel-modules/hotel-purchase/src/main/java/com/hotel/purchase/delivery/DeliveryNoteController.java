@@ -65,6 +65,13 @@ public class DeliveryNoteController {
 
     @DeleteMapping("/{id}")
     public R<DeliveryBoard> deleteDraft(@PathVariable("id") Long id) {
-        return R.ok(deliveryService.deleteDraft(id));
+        deliveryService.deleteDraft(id);
+        return R.ok(deliveryService.board());
+    }
+
+    @DeleteMapping(value = "/{id}", params = "compact=true")
+    public R<Long> deleteDraftCompact(@PathVariable("id") Long id) {
+        deliveryService.deleteDraft(id);
+        return R.ok(id);
     }
 }

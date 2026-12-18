@@ -236,7 +236,7 @@
           <div>
             <p class="eyebrow">{{ dateFilter }} · 集中审核</p>
             <h1>申报审核</h1>
-            <p>批量通过当前日期及部门筛选下全部待审核项目；异常项目逐项退回，原因会留在原申报记录里</p>
+            <p>每条待审核项目均可单独通过或退回，也可批量通过当前日期及部门筛选下全部待审核项目；退回原因会留在原申报记录里</p>
           </div>
           <el-button type="primary" :disabled="!reviewPending.length || actionBusy" @click="approveFiltered">
             批量通过 {{ reviewPending.length }} 项
@@ -268,9 +268,12 @@
           <el-table-column label="状态" width="90">
             <template #default="{ row }"><span class="pill" :class="row.status">{{ statusText(row.status) }}</span></template>
           </el-table-column>
-          <el-table-column label="操作" width="90">
+          <el-table-column label="操作" width="140" fixed="right">
             <template #default="{ row }">
-              <el-button v-if="row.status === 'pending'" link type="danger" @click="openReturn(row)">退回</el-button>
+              <template v-if="row.status === 'pending'">
+                <el-button link type="primary" :disabled="actionBusy" @click="approveOne(row)">通过</el-button>
+                <el-button link type="danger" :disabled="actionBusy" @click="openReturn(row)">退回</el-button>
+              </template>
               <span v-else class="muted">已通知</span>
             </template>
           </el-table-column>
@@ -927,10 +930,21 @@ async function resubmitReturned() {
   }
 }
 async function approveFiltered() {
-  if (!reviewPending.value.length) return
+  if (actionBusy.value || !reviewPending.value.length) return
   const targets = reviewPending.value.map((item) => item.id)
+  await approveTargets(targets)
+}
+async function approveOne(item: KitchenRequisition) {
+  if (actionBusy.value || item.status !== 'pending') return
+  await approveTargets([item.id], item)
+}
+async function approveTargets(targets: string[], item?: KitchenRequisition) {
+  const title = item ? '通过申报' : '批量通过'
+  const message = item
+    ? `确认通过“${item.itemName}”的申报？\n${item.department} · ${item.person} · ${item.quantity} ${item.unit}`
+    : `确认批量通过 ${targets.length} 项？\n范围：${dateFilter.value} · ${departmentFilter.value}`
   try {
-    await ElMessageBox.confirm(`确认批量通过 ${targets.length} 项？\n范围：${dateFilter.value} · ${departmentFilter.value}`, '批量通过', {
+    await ElMessageBox.confirm(message, title, {
       type: 'warning',
       confirmButtonText: '通过',
       cancelButtonText: '取消',
@@ -941,7 +955,7 @@ async function approveFiltered() {
   actionBusy.value = true
   try {
     data.value = await approveKitchen(targets)
-    ElMessage.success(`已批量通过 ${targets.length} 项`)
+    ElMessage.success(item ? `已通过“${item.itemName}”的申报` : `已批量通过 ${targets.length} 项`)
   } catch {
     /* 拦截器已提示 */
   } finally {

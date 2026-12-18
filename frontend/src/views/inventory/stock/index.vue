@@ -271,16 +271,6 @@
           <strong>{{ formatMoney(inboundSummary.total.taxAmount) }}<small>元</small></strong>
         </div>
       </div>
-      <el-alert
-        v-if="inboundAmountGapAlert"
-        class="inbound-gap"
-        type="warning"
-        :closable="false"
-        show-icon
-        :title="`当前筛选范围金额存在差异：送货单金额 − 抵扣税金额 − 税额 = ${formatMoney(inboundAmountGap)} 元`"
-        description="源表个别记录金额不一致，日/月汇总按原值聚合；可打开入库明细编辑修正（修改数量、送货单单价或税率后按公式重算）。"
-      />
-
       <div class="inbound-modes">
         <el-radio-group v-model="inboundMode" @change="onInboundModeChange">
           <el-radio-button value="detail">入库明细</el-radio-button>
@@ -775,12 +765,6 @@ const query = reactive({
 })
 const ledgerQuery = reactive({ pageNum: 1, pageSize: 20, period: '', itemName: '' })
 const summaryPeriodLabel = computed(() => inboundMode.value === 'month' ? '月份' : '日期')
-const inboundAmountGap = computed(() => {
-  const total = inboundSummary.value?.total
-  return total ? Math.round((total.receiptAmount - total.taxExcludedAmount - total.taxAmount) * 100) / 100 : 0
-})
-const inboundAmountGapAlert = computed(() => Math.abs(inboundAmountGap.value) >= 0.01)
-
 const form = reactive({
   itemName: '',
   kind: 'KITCHEN',
@@ -1390,9 +1374,6 @@ onMounted(load)
   color: #667b90;
   font-size: 12px;
   font-weight: 400;
-}
-.inbound-gap {
-  margin: 0 0 12px;
 }
 .inbound-modes {
   display: flex;
